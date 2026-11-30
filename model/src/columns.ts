@@ -3,6 +3,9 @@ import type {
   PColumn,
   PColumnDataUniversal,
   PColumnIdAndSpec,
+  PColumnSpec,
+  PlRef,
+  PObjectSpec,
   RelaxedColumnSelector,
   StringMatcher,
   TreeNodeAccessor,
@@ -10,8 +13,10 @@ import type {
 import {
   ColumnRecipe,
   ColumnsCollection,
+  createGlobalPObjectId,
   deriveColumnOptions,
   isDataColumn,
+  isPColumnSpec,
 } from "@platforma-sdk/model";
 
 /** A column offered in a column picker, by its result-pool id. */
@@ -33,6 +38,41 @@ export function getInputOptions(): ColumnPickerOption[] {
       addLabelAsSuffix: true,
       forceTraceElements: [],
     }),
+  );
+}
+
+/** The result-pool id of the upstream column a ref names. */
+export function toColumnId(ref: PlRef): ColumnUniversalId {
+  return createGlobalPObjectId(ref.blockId, ref.name);
+}
+
+/** The TCR alpha abundance columns {@link getInputOptions} offers. */
+export function isAlphaDataset(spec: PObjectSpec): boolean {
+  return isRawCounts(spec) && spec.axesSpec[1].domain?.["pl7.app/vdj/chain"] === "TCRAlpha";
+}
+
+/**
+ * The TCR beta abundance column the workflow pairs with an alpha one: same key axis, same
+ * clonotyping run and clonotype structure.
+ */
+export function isPairedBetaDataset(alpha: PColumnSpec): (spec: PObjectSpec) => boolean {
+  const alphaKey = alpha.axesSpec[1];
+  return (spec) => {
+    if (!isRawCounts(spec)) return false;
+    const key = spec.axesSpec[1];
+    return (
+      key.name === alphaKey.name &&
+      key.domain?.["pl7.app/vdj/chain"] === "TCRBeta" &&
+      key.domain?.[RUN_ID] === alphaKey.domain?.[RUN_ID] &&
+      key.domain?.[STRUCTURE] === alphaKey.domain?.[STRUCTURE]
+    );
+  };
+}
+
+// Only subsets keyed by the clonotype axis alone
+export function isClonotypeSubset(spec: PObjectSpec): boolean {
+  return (
+    isPColumnSpec(spec) && spec.axesSpec.length === 1 && DATASET_KEY_AXES.has(spec.axesSpec[0].name)
   );
 }
 
@@ -176,6 +216,25 @@ const TCR_ALPHA_ABUNDANCE: RelaxedColumnSelector = {
     "pl7.app/abundance/isPrimary": [exact("true")],
   },
 };
+
+// Key axes of the datasets whose subsets this block accepts.
+const DATASET_KEY_AXES: ReadonlySet<string> = new Set([CLONOTYPE_KEY, SC_CLONOTYPE_KEY]);
+
+const RUN_ID = "pl7.app/vdj/clonotypingRunId";
+
+const STRUCTURE = "pl7.app/vdj/clonotypeKey/structure";
+
+// Raw primary counts keyed by sample and one entity axis, as TCR_ALPHA_ABUNDANCE matches.
+function isRawCounts(spec: PObjectSpec): spec is PColumnSpec {
+  if (!isPColumnSpec(spec)) return false;
+  if (spec.axesSpec.length !== 2 || spec.axesSpec[0].name !== "pl7.app/sampleId") return false;
+  const a = spec.annotations ?? {};
+  return (
+    a["pl7.app/isAbundance"] === "true" &&
+    a["pl7.app/abundance/normalized"] === "false" &&
+    a["pl7.app/abundance/isPrimary"] === "true"
+  );
+}
 
 function resultPool(): ColumnsCollection {
   return ColumnsCollection(["result_pool"]);

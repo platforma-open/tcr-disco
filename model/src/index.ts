@@ -1,10 +1,12 @@
 import { kind } from "@platforma-open/milaboratories.tcrdisco-enrichment.kind";
 import type {
   ColumnRecipe,
+  DatasetOption,
   InferOutputsType,
   PColumnIdAndSpec,
   PFrameHandle,
   PlDataTableFilters,
+  PlRef,
   PlDataTableFilterSpecLeaf,
   PTableColumnId,
   RenderCtxBase,
@@ -13,6 +15,7 @@ import type {
 } from "@platforma-sdk/model";
 import {
   BlockModelV3,
+  buildDatasetOptions,
   createColumnValueOptions,
   createPFrameForGraphs,
   createPlDataTableSheet,
@@ -33,15 +36,21 @@ import {
   getOutputColumns,
   getRunSequenceColumns,
   hasBarcodeSource,
+  isAlphaDataset,
+  isClonotypeSubset,
+  isPairedBetaDataset,
+  toColumnId,
   toIdsAndSpecs,
   toPColumns,
 } from "./columns";
 import { applyParams, blockDataModel, templateParams } from "./dataModel";
+import type { ColumnPickerOption } from "./columns";
 import type { BlockArgs, BlockData } from "./types";
 
 export { blockDataModel } from "./dataModel";
 export * from "./types";
 export type { ColumnPickerOption } from "./columns";
+export { toColumnId } from "./columns";
 
 export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind })
 
@@ -72,6 +81,9 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
       thresholdSamples: data.thresholdSamples,
       log2FcThreshold: data.log2FcThreshold,
       pAdjThreshold: data.pAdjThreshold,
+      ...(data.filterRef !== undefined && { inputFilter: data.filterRef }),
+      ...(data.filterRef !== undefined &&
+        data.betaFilterRef !== undefined && { betaInputFilter: data.betaFilterRef }),
     };
   })
 
@@ -123,6 +135,39 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
   // Allow user to choose Alpha chain, will pick beta if available
   // @TODO: Should we allow single analysis of beta chain?
   .output("inputOptions", () => getInputOptions())
+
+  // The alpha datasets of `inputOptions`, with their labels, each with its subsets.
+  .output("datasetOptions", (ctx): DatasetOption[] => {
+    const labels = new Map(getInputOptions().map((o) => [o.value, o.label]));
+    const options =
+      buildDatasetOptions(ctx, {
+        primary: isAlphaDataset,
+        filter: isClonotypeSubset,
+        requireEnrichments: false,
+      }) ?? [];
+    return options.map((option) => {
+      const label = labels.get(toColumnId(option.primary.ref));
+      return label === undefined ? option : { ...option, primary: { ...option.primary, label } };
+    });
+  })
+
+  // Subsets of the beta dataset paired with the picked alpha one, offered only while the
+  // alpha dataset is filtered. `undefined` when there are none.
+  .output("betaFilterOptions", (ctx): ColumnPickerOption[] | undefined => {
+    const { mainRef, filterRef } = ctx.data;
+    if (mainRef === undefined || filterRef === undefined) return undefined;
+    const alpha = ctx.resultPool.getPColumnSpecByRef(JSON.parse(mainRef) as PlRef);
+    if (alpha === undefined) return undefined;
+    const filters = (
+      buildDatasetOptions(ctx, {
+        primary: isPairedBetaDataset(alpha),
+        filter: isClonotypeSubset,
+        requireEnrichments: false,
+      }) ?? []
+    ).flatMap((option) => option.filters ?? []);
+    if (filters.length === 0) return undefined;
+    return filters.map((f) => ({ value: toColumnId(f.ref), label: f.label }));
+  })
 
   .output("metadataOptions", () => getMetadataOptions())
 

@@ -33,8 +33,22 @@ self.validateInputs({
 	"mainBetaSpec,?": "any",
 	"blockId,?": "string",
 	"defaultConvMem,?": "string",
-	"defaultConvCpu,?": "number"
+	"defaultConvCpu,?": "number",
+	"alphaSubsetTsv,?": "any",
+	"traceSpec,?": "any",
+	"subset,?": "string",
+	"betaSubsetTsv,?": "any",
+	"betaTraceSpec,?": "any",
+	"betaSubset,?": "string"
 })
+
+// A column's spec with the subset it was computed on, if any.
+withSubset := func(spec, subset) {
+	if !is_undefined(subset) {
+		spec.domain["pl7.app/inputSubset"] = subset
+	}
+	return spec
+}
 
 self.defineOutputs("topTableFileAlpha","topTableFileBeta","daFileAlpha",
 "daFileBeta","contrastMap","mainAlphaFrequenciesTsv","mainBetaFrequenciesTsv",
@@ -83,6 +97,32 @@ self.body(func(inputs) {
 	mainAlphaTsv = builder.getFile("main_alpha_table.tsv")
 	mainBetaTsv = builder.getFile("main_beta_table.tsv")
 
+	// Subset run: cut each chain to its subset only after the QC above, which compares the
+	// chains' clonotype counts per sample and would misread a cut chain.
+	if !is_undefined(inputs.alphaSubsetTsv) || !is_undefined(inputs.betaSubsetTsv) {
+		// No cpu/mem: pt sizes the step from its input, which can be large.
+		subsetWf := pt.workflow()
+		cut := func(tableTsv, subsetTsv, fileName) {
+			keys := subsetWf.frame(subsetTsv, { xsvType: "tsv", inferSchema: false }).select("clonotypeKey")
+			subsetWf.frame(tableTsv, { xsvType: "tsv", inferSchema: false }).
+				join(keys, { how: "inner", on: "clonotypeKey" }).
+				save(fileName)
+		}
+		if !is_undefined(inputs.alphaSubsetTsv) {
+			cut(mainAlphaTsv, inputs.alphaSubsetTsv, "main_alpha_table.tsv")
+		}
+		if !is_undefined(inputs.betaSubsetTsv) {
+			cut(mainBetaTsv, inputs.betaSubsetTsv, "main_beta_table.tsv")
+		}
+		subsetRun := subsetWf.run()
+		if !is_undefined(inputs.alphaSubsetTsv) {
+			mainAlphaTsv = subsetRun.getFile("main_alpha_table.tsv")
+		}
+		if !is_undefined(inputs.betaSubsetTsv) {
+			mainBetaTsv = subsetRun.getFile("main_beta_table.tsv")
+		}
+	}
+
 	// run differential analysis per numerator
 	wf := pt.workflow().cpu(1).mem("2GiB")
 	dfsDegAlpha := []
@@ -100,12 +140,14 @@ self.body(func(inputs) {
 	robustEnrichmentPframeBuilderBeta_clonotype := pframes.pFrameBuilder()
 	
 	// Create trace if specs are provided
-	trace := undefined
+	alphaTrace := undefined
+	betaTrace := undefined
 	if !is_undefined(inputs.mainAlphaSpec) {
-		trace = pSpec.makeTrace(inputs.mainAlphaSpec,
-			{type: "milaboratories.tcr-disco-enrichment", importance: 30, 
+		traceStep := {type: "milaboratories.tcr-disco-enrichment", importance: 30, 
 			label: "DA - Denominator: " + denominatorString + " (log2FC: " + log2FcThreshold + ", pAdj: " + pAdjThreshold + ")"}
-		)
+		// A subset run roots each chain's trace in its subset column
+		alphaTrace = pSpec.makeTrace(is_undefined(inputs.traceSpec) ? inputs.mainAlphaSpec : inputs.traceSpec, traceStep)
+		betaTrace = pSpec.makeTrace(is_undefined(inputs.betaTraceSpec) ? inputs.mainAlphaSpec : inputs.betaTraceSpec, traceStep)
 	}
 
 	diffExec := exec.builder().
@@ -161,7 +203,7 @@ self.body(func(inputs) {
 			// We just export robust enrichment for now, that will have a unique value per clonotype
 			robustEnrichmentPframeBuilderAlpha_clonotype.add(
 				numerator,
-				trace.inject(degPfAlpha["robustEnrichment.spec"]),
+				withSubset(alphaTrace.inject(degPfAlpha["robustEnrichment.spec"]), inputs.subset),
 				degPfAlpha["robustEnrichment.data"]
 			)
 
@@ -173,7 +215,7 @@ self.body(func(inputs) {
 				/// We just export robust enrichment for now, that will have a unique value per clonotype
 				robustEnrichmentPframeBuilderBeta_clonotype.add(
 					numerator,
-					trace.inject(degPfBeta["robustEnrichment.spec"]),
+					withSubset(betaTrace.inject(degPfBeta["robustEnrichment.spec"]), inputs.betaSubset),
 					degPfBeta["robustEnrichment.data"]
 				)
 			}

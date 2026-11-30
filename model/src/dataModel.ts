@@ -263,6 +263,8 @@ export function templateParams(data: BlockData): BlockParams {
   return {
     title: data.title,
     mainRef: data.mainRef,
+    filterRef: data.filterRef,
+    betaFilterRef: data.betaFilterRef,
     contrastFactor: data.contrastFactor,
     numerators: data.numerators,
     denominators: data.denominators,
@@ -294,6 +296,8 @@ export function applyParams(data: BlockData, params: BlockParams): BlockData {
     ...data,
     title: params.title ?? d.title,
     mainRef: params.mainRef,
+    filterRef: params.filterRef,
+    betaFilterRef: params.betaFilterRef,
     contrastFactor: params.contrastFactor,
     numerators: params.numerators ?? d.numerators,
     denominators: params.denominators ?? d.denominators,
