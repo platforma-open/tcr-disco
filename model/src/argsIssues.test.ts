@@ -32,7 +32,6 @@ const configured = {
   thresholdSamples: 3,
   log2FcThreshold: 3,
   pAdjThreshold: 0.05,
-  cdSubsetColValid: false,
 };
 
 describe("args issues", () => {
@@ -43,8 +42,8 @@ describe("args issues", () => {
     });
   });
 
-  test("a CD4/CD8 dataset with a subset column holding CD4 or CD8 values is runnable", () => {
-    const data = { ...configured, cdRef: cdDataset, cdSubsetCol, cdSubsetColValid: true };
+  test("a CD4/CD8 dataset with its subset column is runnable, its values checked by the run", () => {
+    const data = { ...configured, cdRef: cdDataset, cdSubsetCol };
     expect(deriveArgs(data)).toMatchObject({
       value: { cdRef: cdDataset, cdSubsetCol },
       issues: [],
@@ -74,13 +73,8 @@ describe("args issues", () => {
     },
     {
       why: "a CD4/CD8 dataset without a subset column",
-      data: { ...configured, cdRef: cdDataset, cdSubsetColValid: true },
-      message: "Selected CD4/CD8 subset column must contain CD4 or CD8 values",
-    },
-    {
-      why: "a CD4/CD8 subset column without CD4 or CD8 values",
-      data: { ...configured, cdRef: cdDataset, cdSubsetCol, cdSubsetColValid: false },
-      message: "Selected CD4/CD8 subset column must contain CD4 or CD8 values",
+      data: { ...configured, cdRef: cdDataset },
+      message: "Select the CD4/CD8 subset column",
     },
     {
       why: "no min UMI counts",
@@ -111,7 +105,7 @@ describe("args issues", () => {
   });
 
   test("a subset column left picked after the CD4/CD8 dataset is removed does not block Run", () => {
-    const data = { ...configured, cdSubsetCol, cdSubsetColValid: false };
+    const data = { ...configured, cdSubsetCol };
     expect(deriveArgs(data)).toMatchObject({ issues: [] });
   });
 

@@ -57,6 +57,7 @@ describe("v5 migration", () => {
       pairingMetadataCol: _pairingMetadataCol,
       numerators: _numerators,
       denominators: _denominators,
+      cdSubsetColValid: _cdSubsetColValid,
       ...unchanged
     } = storedAtV4;
     expect(data).toMatchObject(unchanged);
@@ -88,7 +89,8 @@ describe("v5 migration", () => {
   });
 
   test("the migrated picks are what the kind accepts", () => {
-    const { mainRef, contrastFactor, numerators, denominators, covariateRefs } = data;
+    const { mainRef, contrastFactor, numerators, denominators, covariateRefs, cdRef, cdSubsetCol } =
+      data;
     expect(() =>
       kind.parseInitializationParams({
         mainRef,
@@ -96,6 +98,8 @@ describe("v5 migration", () => {
         numerators,
         denominators,
         covariateRefs,
+        cdRef,
+        cdSubsetCol,
       }),
     ).not.toThrow();
   });
@@ -157,7 +161,7 @@ describe("v5 migration of the alignment settings", () => {
 describe("kind params", () => {
   const notAnOutput = createLocalPObjectId(["main"], "pf/abundance");
 
-  test.each(["mainRef", "contrastFactor", "pairingMetadataCol"])(
+  test.each(["mainRef", "contrastFactor", "cdRef", "cdSubsetCol", "pairingMetadataCol"])(
     "%s rejects a column id that is not another block's output",
     (field) => {
       expect(() => kind.parseInitializationParams({ [field]: notAnOutput })).toThrow(
@@ -170,6 +174,15 @@ describe("kind params", () => {
     expect(() =>
       kind.parseInitializationParams({ covariateRefs: [contrastColumn, notAnOutput] }),
     ).toThrow("'covariateRefs' must be");
+  });
+});
+
+describe("v6 migration", () => {
+  test("the UI's check of the CD4/CD8 subset column is dropped, the pair is kept", () => {
+    const { data } = blockDataModel.migrate({ version: "v4", data: storedAtV4 });
+    expect(data).not.toHaveProperty("cdSubsetColValid");
+    expect(data.cdRef).toBe(createGlobalPObjectId("annotation", "cd.score"));
+    expect(data.cdSubsetCol).toBe(createGlobalPObjectId("annotation", "cd.subset"));
   });
 });
 

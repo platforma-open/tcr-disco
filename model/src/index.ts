@@ -46,8 +46,7 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
 
   // The reverse of the kind's `init`: project the analysis back out so a project
   // can be exported as a template and re-applied. Only what the contract carries
-  // — view state and the CD4/CD8 pair are deliberately not restorable this way
-  // (see the kind's `BlockParams`).
+  // — view state is deliberately not restorable this way (see the kind's `BlockParams`).
   .templateParams((data) => ({
     title: data.title,
     mainRef: data.mainRef,
@@ -55,6 +54,8 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
     numerators: data.numerators,
     denominators: data.denominators,
     covariateRefs: data.covariateRefs,
+    cdRef: data.cdRef,
+    cdSubsetCol: data.cdSubsetCol,
     findTcrAbPairs: data.findTcrAbPairs,
     pairingMetadataCol: data.pairingMetadataCol,
     thresholdCounts: data.thresholdCounts,
@@ -85,18 +86,19 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
   })
 
   // An error disables Run (replaces V1 `.argsValid`).
-  .argsIssues(({ args, data }) => {
+  .argsIssues(({ args }) => {
     const issues: ArgsIssue[] = [];
     const error = (message: string) => issues.push({ severity: "error", message });
     if (args.mainRef === undefined) error("Main dataset is required");
     if (args.contrastFactor === undefined) error("Contrast factor is required");
     if (args.numerators.length === 0) error("Select at least one numerator");
     if (args.denominators.length === 0) error("Select at least one denominator");
-    // CD4/CD8 dataset is optional; when set, its subset column must be chosen and
-    // must actually contain CD4/CD8 values (checked by the UI from the column's
-    // values, snapshotted into data.cdSubsetColValid on the user's column selection).
-    if (args.cdRef && (args.cdSubsetCol === undefined || !data.cdSubsetColValid))
-      error("Selected CD4/CD8 subset column must contain CD4 or CD8 values");
+    // CD4/CD8 dataset is optional; when set, its subset column must be chosen. Whether
+    // the column holds CD4 or CD8 values is a matter of its data, which args cannot
+    // read: the settings warn as soon as the values are read, and the run fails on a
+    // column without them (subset-assignment.R). Gating Run on a check only the UI
+    // makes would leave a block set up from a template, never picked by hand, unable to run.
+    if (args.cdRef && args.cdSubsetCol === undefined) error("Select the CD4/CD8 subset column");
     // Thresholds have defaults, so an empty one means the user cleared the field.
     // The run stays gated until a number is back in it.
     if (args.thresholdCounts === undefined) error("Min UMI counts is required");

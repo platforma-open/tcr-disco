@@ -20,6 +20,7 @@ import type {
   BlockDataV2,
   BlockDataV3,
   BlockDataV4,
+  BlockDataV5,
   LegacyBlockArgs,
   LegacyUiState,
 } from "./types";
@@ -92,7 +93,7 @@ function withGroupingColorsReseeded(state: BlockData["graphState"]): BlockData["
 // column and are dropped. The pairing column was the label of a metadata column,
 // which names no producing block, so it is dropped, to be picked again. The
 // alignment settings drop the upstream columns they name by anchored ids.
-function toColumnIds(data: BlockDataV4): BlockData {
+function toColumnIds(data: BlockDataV4): BlockDataV5 {
   const { mainRef, cdRef, cdSubsetCol, contrastFactor } = data;
   const contrastColumn = isPlRef(contrastFactor) ? plRefToColumnId(contrastFactor) : undefined;
   return {
@@ -164,7 +165,6 @@ function defaultData(): BlockData {
     pAdjThreshold: 0.05,
     title: "Miltenyi TCRdisco",
     selectedChain: "alpha",
-    cdSubsetColValid: false,
     tableState: createPlDataTableStateV2(),
     tableStateBeta: createPlDataTableStateV2(),
     pairsTableState: createPlDataTableStateV2(),
@@ -212,7 +212,7 @@ export const blockDataModel = new DataModelBuilder({ kind })
       pAdjThreshold: args.pAdjThreshold ?? d.pAdjThreshold,
       title: uiState?.title ?? d.title,
       selectedChain: uiState?.selectedChain ?? d.selectedChain,
-      cdSubsetColValid: uiState?.cdSubsetColValid ?? d.cdSubsetColValid,
+      cdSubsetColValid: uiState?.cdSubsetColValid ?? false,
       tableState: uiState?.tableState ?? d.tableState,
       tableStateBeta: d.tableStateBeta,
       pairsTableState: uiState?.pairsTableState ?? d.pairsTableState,
@@ -246,11 +246,14 @@ export const blockDataModel = new DataModelBuilder({ kind })
     graphStateBeta: withGroupingColorsReseeded(prev.graphStateBeta),
   }))
   // v5: columns become result-pool ids, the compared groups column value ids.
-  .migrate<BlockData>("v5", toColumnIds)
+  .migrate<BlockDataV5>("v5", toColumnIds)
+  // v6: the CD4/CD8 subset column is checked when the block runs, so the UI's
+  // snapshot of that check no longer gates Run and is dropped.
+  .migrate<BlockData>("v6", ({ cdSubsetColValid: _, ...data }) => data)
   // `params` is absent when a block is created by hand rather than from a
   // template, so every field the kind's contract carries falls back to the same
   // default a hand-created block gets. Fields the contract deliberately omits
-  // (the CD4/CD8 pair, all view state) are taken from the defaults only.
+  // (all view state) are taken from the defaults only.
   .init(({ params }) => {
     const d = defaultData();
     if (params === undefined) return d;
@@ -262,6 +265,8 @@ export const blockDataModel = new DataModelBuilder({ kind })
       numerators: params.numerators ?? d.numerators,
       denominators: params.denominators ?? d.denominators,
       covariateRefs: params.covariateRefs ?? d.covariateRefs,
+      cdRef: params.cdRef,
+      cdSubsetCol: params.cdSubsetCol,
       findTcrAbPairs: params.findTcrAbPairs ?? d.findTcrAbPairs,
       pairingMetadataCol: params.pairingMetadataCol,
       thresholdCounts: params.thresholdCounts ?? d.thresholdCounts,

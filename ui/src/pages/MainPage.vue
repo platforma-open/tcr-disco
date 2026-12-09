@@ -104,8 +104,8 @@ const cdSubsetValues = useColumnValues({
 // The CD4/8 check of the values of the selected subset column. `undefined` while
 // no subset column is picked. Read-only derivation (output -> local reactive
 // state), NOT a write back to data, so it is not a hairpin — it drives the live
-// UI warning below. The authoritative gate value (data.cdSubsetColValid) is
-// snapshotted separately, only on user gesture.
+// UI warning below. It does not gate Run: a block set up from a template never has
+// its column picked here, so the run itself refuses a column without CD4 or CD8.
 const cdSubsetCheck = computed((): CdSubsetCheck | undefined => {
   const state = cdSubsetValues.value;
   if (state === undefined) return undefined;
@@ -129,28 +129,6 @@ const cdSubsetCheck = computed((): CdSubsetCheck | undefined => {
 const cdSubsetColError = computed(() => {
   const check = cdSubsetCheck.value;
   return check?.type === "unavailable" ? check.reason : undefined;
-});
-
-// Snapshot the CD4/8 validity into data only in response to the user's column
-// selection. Validity comes from the column values, read after the selection, so
-// it can't be written synchronously in the gesture handler; instead the handler
-// arms `awaitingCdValidation` (per-client, never synced) and the watcher below
-// writes once the check for the new column settles. A column that is gone or
-// cannot be read settles it as invalid. Because the flag is local, only the
-// client that made the selection writes — no multi-client write race.
-const awaitingCdValidation = ref(false);
-
-function onCdSubsetColChange(id?: ColumnUniversalId) {
-  app.model.data.cdSubsetCol = id;
-  app.model.data.cdSubsetColValid = false; // close the run gate until re-verified
-  awaitingCdValidation.value = id !== undefined;
-}
-
-watch(cdSubsetCheck, (check) => {
-  if (!awaitingCdValidation.value) return; // only the client that just selected
-  if (check === undefined || check.type === "loading") return;
-  app.model.data.cdSubsetColValid = check.type === "read" && check.hasSubsets;
-  awaitingCdValidation.value = false;
 });
 
 // Reset numerator/denominator only when the contrast factor genuinely changes.
@@ -402,12 +380,11 @@ type CdSubsetCheck =
       </PlDropdown>
       <PlDropdown
         v-if="app.model.data.cdRef"
-        :model-value="app.model.data.cdSubsetCol"
+        v-model="app.model.data.cdSubsetCol"
         :options="metadataOptions"
         :error="cdSubsetColError"
         label="CD4/8 metadata column"
         clearable
-        @update:model-value="onCdSubsetColChange"
       >
         <template #tooltip>
           Select the metadata column from the CD4/8 dataset that contains the cell subset labels.
