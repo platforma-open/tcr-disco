@@ -99,6 +99,16 @@ describe("args issues", () => {
       message: "CD4/8 dataset must differ from the main dataset",
     },
     {
+      why: "a subset column the settings found without CD4 or CD8 values",
+      data: {
+        ...configured,
+        cdRef: cdDataset,
+        cdSubsetCol,
+        cdSubsetColWithoutSubsets: cdSubsetCol,
+      },
+      message: "The CD4/CD8 subset column has no CD4 or CD8 values",
+    },
+    {
       why: "no min UMI counts",
       data: { ...configured, thresholdCounts: undefined },
       message: "Min UMI counts is required",
@@ -128,6 +138,21 @@ describe("args issues", () => {
 
   test("a subset column left picked after the CD4/CD8 dataset is removed does not block Run", () => {
     const data = { ...configured, cdSubsetCol };
+    expect(deriveArgs(data)).toMatchObject({ issues: [] });
+  });
+
+  test("a column found without CD4 or CD8 values blocks Run no more once another is picked", () => {
+    const data = {
+      ...configured,
+      cdRef: cdDataset,
+      cdSubsetCol,
+      cdSubsetColWithoutSubsets: condition,
+    };
+    expect(deriveArgs(data)).toMatchObject({ issues: [] });
+  });
+
+  test("a column found without CD4 or CD8 values does not block Run without a CD4/CD8 dataset", () => {
+    const data = { ...configured, cdSubsetCol, cdSubsetColWithoutSubsets: cdSubsetCol };
     expect(deriveArgs(data)).toMatchObject({ issues: [] });
   });
 

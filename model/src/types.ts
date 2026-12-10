@@ -31,6 +31,11 @@ export type BlockData = {
 
   // --- UI-only state (never projected) ---
   title?: string;
+  // The subset column whose values the settings read and found no CD4 or CD8 among.
+  // argsIssues keeps Run disabled while it is the picked column. Only the settings write
+  // it, so a block set up from params never has it: its run checks the values itself
+  // (subset-assignment.R). Picking another column lifts the block without a write.
+  cdSubsetColWithoutSubsets?: ColumnUniversalId;
   selectedChain?: "alpha" | "beta";
   // Per-chain table state. The main table's columns (and thus the default-filter
   // column ids) differ between topDegPFAlpha and topDegPFBeta, so alpha and beta

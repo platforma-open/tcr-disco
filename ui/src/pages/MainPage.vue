@@ -19,7 +19,7 @@ import {
   usePlColumnValueSettings,
   usePlDataTableSettingsV2,
 } from "@platforma-sdk/ui-vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useApp } from "../app";
 import { useColumnValues } from "../column_values";
 
@@ -124,10 +124,7 @@ const cdSubsetValues = useColumnValues({
 });
 
 // The CD4/8 check of the values of the selected subset column. `undefined` while
-// no subset column is picked. Read-only derivation (output -> local reactive
-// state), NOT a write back to data, so it is not a hairpin — it drives the live
-// UI warning below. It does not gate Run: a block set up from a template never has
-// its column picked here, so the run itself refuses a column without CD4 or CD8.
+// no subset column is picked. Drives the live warning below.
 const cdSubsetCheck = computed((): CdSubsetCheck | undefined => {
   const state = cdSubsetValues.value;
   if (state === undefined) return undefined;
@@ -139,6 +136,7 @@ const cdSubsetCheck = computed((): CdSubsetCheck | undefined => {
   }
   return {
     type: "read",
+    column: state.column,
     hasSubsets: state.values.some((value) => {
       const label = value.toLowerCase();
       return label === "cd4" || label === "cd8";
@@ -146,6 +144,22 @@ const cdSubsetCheck = computed((): CdSubsetCheck | undefined => {
     firstValues: state.values.slice(0, 5),
   };
 });
+
+// A column read without CD4 or CD8 values is recorded in data, and the model keeps Run
+// disabled while it stays picked. Only a read result is written: while the values load or
+// cannot be read, nothing is known, and a block whose settings are never opened is left to
+// the run's own check (subset-assignment.R). Written only on a change, since every recompute
+// of the output reads the values again.
+watch(
+  cdSubsetCheck,
+  (check) => {
+    if (check?.type !== "read") return;
+    const withoutSubsets = check.hasSubsets ? undefined : check.column;
+    if (app.model.data.cdSubsetColWithoutSubsets !== withoutSubsets)
+      app.model.data.cdSubsetColWithoutSubsets = withoutSubsets;
+  },
+  { immediate: true },
+);
 
 // Why the subset column cannot be checked, shown under its picker.
 const cdSubsetColError = computed(() => {
@@ -165,6 +179,8 @@ type CdSubsetCheck =
   | { type: "unavailable"; reason: string }
   | {
       type: "read";
+      /** The subset column the values were read from. */
+      column: ColumnUniversalId;
       /** Whether any value is "CD4" or "CD8", in any letter case. */
       hasSubsets: boolean;
       /** The first values of the column, in natural order, to show when it has no subsets. */

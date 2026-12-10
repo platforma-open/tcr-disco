@@ -237,6 +237,12 @@ describe("params", () => {
     expect(applied.alignmentModel).toEqual(configured.alignmentModel);
   });
 
+  test("a block from params starts without the settings' finding on its subset column", () => {
+    const found = { ...configured, cdSubsetColWithoutSubsets: params.cdSubsetCol };
+    expect(templateParams(found)).not.toHaveProperty("cdSubsetColWithoutSubsets");
+    expect(blockDataModel.getDataFromParams(params).data.cdSubsetColWithoutSubsets).toBeUndefined();
+  });
+
   test("an absent field is unset: a column is cleared, a field with a default takes it", () => {
     const applied = applyParams(configured, { mainRef: params.mainRef });
     expect(applied.cdRef).toBeUndefined();

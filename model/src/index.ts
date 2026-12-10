@@ -76,7 +76,7 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
   })
 
   // An error disables Run (replaces V1 `.argsValid`).
-  .argsIssues(({ args }) => {
+  .argsIssues(({ args, data }) => {
     const issues: ArgsIssue[] = [];
     const error = (message: string) => issues.push({ severity: "error", message });
     if (args.mainRef === undefined) error("Main dataset is required");
@@ -101,10 +101,16 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
       error("CD4/8 dataset must differ from the main dataset");
     // CD4/CD8 dataset is optional; when set, its subset column must be chosen. Whether
     // the column holds CD4 or CD8 values is a matter of its data, which args cannot
-    // read: the settings warn as soon as the values are read, and the run stops first
-    // thing on a column without them (subset-assignment.R). Gating Run on a check only
-    // the UI makes would leave a block set up from params unable to run.
+    // read. The settings read the values and record a column found without them; Run is
+    // blocked only on that finding, never on its absence, so a block set up from params
+    // still runs, and its run stops first thing on such a column (subset-assignment.R).
     if (args.cdRef && args.cdSubsetCol === undefined) error("Select the CD4/CD8 subset column");
+    if (
+      args.cdRef &&
+      args.cdSubsetCol !== undefined &&
+      args.cdSubsetCol === data.cdSubsetColWithoutSubsets
+    )
+      error("The CD4/CD8 subset column has no CD4 or CD8 values");
     // Thresholds have defaults, so an empty one means the user cleared the field.
     // The run stays gated until a number is back in it.
     if (args.thresholdCounts === undefined) error("Min UMI counts is required");
