@@ -19,6 +19,7 @@ import {
   createPlDataTableV3,
   getUniquePartitionKeys,
   hasReachableData,
+  parseColumnValueId,
   TreeNodeAccessor,
 } from "@platforma-sdk/model";
 import {
@@ -82,11 +83,27 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
     if (args.contrastFactor === undefined) error("Contrast factor is required");
     if (args.numerators.length === 0) error("Select at least one numerator");
     if (args.denominators.length === 0) error("Select at least one denominator");
+    // The settings offer only what keeps the analysis whole; params from a template or written
+    // onto the block come without them, so the same rules are checked here.
+    // The workflow takes the contrast column from the design's covariates table.
+    if (args.contrastFactor !== undefined && !args.covariateRefs.includes(args.contrastFactor))
+      error("Contrast factor must be one of the Design columns");
+    // The workflow takes only the value of a pick, so a value of another column would be
+    // compared as if it were the contrast factor's.
+    if (args.contrastFactor !== undefined) {
+      const ofOtherColumn = (picks: typeof args.numerators) =>
+        picks.some((pick) => parseColumnValueId(pick).column !== args.contrastFactor);
+      if (ofOtherColumn(args.numerators)) error("Numerators must be values of the contrast factor");
+      if (ofOtherColumn(args.denominators))
+        error("Denominators must be values of the contrast factor");
+    }
+    if (args.cdRef !== undefined && args.cdRef === args.mainRef)
+      error("CD4/8 dataset must differ from the main dataset");
     // CD4/CD8 dataset is optional; when set, its subset column must be chosen. Whether
     // the column holds CD4 or CD8 values is a matter of its data, which args cannot
-    // read: the settings warn as soon as the values are read, and the run fails on a
-    // column without them (subset-assignment.R). Gating Run on a check only the UI
-    // makes would leave a block set up from a template, never picked by hand, unable to run.
+    // read: the settings warn as soon as the values are read, and the run stops first
+    // thing on a column without them (subset-assignment.R). Gating Run on a check only
+    // the UI makes would leave a block set up from params unable to run.
     if (args.cdRef && args.cdSubsetCol === undefined) error("Select the CD4/CD8 subset column");
     // Thresholds have defaults, so an empty one means the user cleared the field.
     // The run stays gated until a number is back in it.

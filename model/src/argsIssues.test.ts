@@ -20,6 +20,8 @@ const cdSubsetCol = createGlobalPObjectId("samples", "metadata.subset");
 const condition = createGlobalPObjectId("samples", "metadata.condition");
 const day7 = createColumnValueId({ column: condition, value: "day 7" });
 const day0 = createColumnValueId({ column: condition, value: "day 0" });
+const donor = createGlobalPObjectId("samples", "metadata.donor");
+const donorA = createColumnValueId({ column: donor, value: "A" });
 
 const configured = {
   mainRef: main,
@@ -75,6 +77,26 @@ describe("args issues", () => {
       why: "a CD4/CD8 dataset without a subset column",
       data: { ...configured, cdRef: cdDataset },
       message: "Select the CD4/CD8 subset column",
+    },
+    {
+      why: "a contrast factor that is not a Design column",
+      data: { ...configured, covariateRefs: [donor] },
+      message: "Contrast factor must be one of the Design columns",
+    },
+    {
+      why: "a numerator of another column",
+      data: { ...configured, covariateRefs: [condition, donor], numerators: [donorA] },
+      message: "Numerators must be values of the contrast factor",
+    },
+    {
+      why: "a denominator of another column",
+      data: { ...configured, covariateRefs: [condition, donor], denominators: [day0, donorA] },
+      message: "Denominators must be values of the contrast factor",
+    },
+    {
+      why: "a CD4/CD8 dataset that is the main dataset",
+      data: { ...configured, cdRef: main, cdSubsetCol },
+      message: "CD4/8 dataset must differ from the main dataset",
     },
     {
       why: "no min UMI counts",
