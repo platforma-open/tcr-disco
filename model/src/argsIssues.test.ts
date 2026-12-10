@@ -104,7 +104,7 @@ describe("args issues", () => {
         ...configured,
         cdRef: cdDataset,
         cdSubsetCol,
-        cdSubsetColWithoutSubsets: cdSubsetCol,
+        invalidCdSubsetCol: cdSubsetCol,
       },
       message: "The CD4/CD8 subset column has no CD4 or CD8 values",
     },
@@ -146,13 +146,13 @@ describe("args issues", () => {
       ...configured,
       cdRef: cdDataset,
       cdSubsetCol,
-      cdSubsetColWithoutSubsets: condition,
+      invalidCdSubsetCol: condition,
     };
     expect(deriveArgs(data)).toMatchObject({ issues: [] });
   });
 
   test("a column found without CD4 or CD8 values does not block Run without a CD4/CD8 dataset", () => {
-    const data = { ...configured, cdSubsetCol, cdSubsetColWithoutSubsets: cdSubsetCol };
+    const data = { ...configured, cdSubsetCol, invalidCdSubsetCol: cdSubsetCol };
     expect(deriveArgs(data)).toMatchObject({ issues: [] });
   });
 

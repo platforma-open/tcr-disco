@@ -238,9 +238,9 @@ describe("params", () => {
   });
 
   test("a block from params starts without the settings' finding on its subset column", () => {
-    const found = { ...configured, cdSubsetColWithoutSubsets: params.cdSubsetCol };
-    expect(templateParams(found)).not.toHaveProperty("cdSubsetColWithoutSubsets");
-    expect(blockDataModel.getDataFromParams(params).data.cdSubsetColWithoutSubsets).toBeUndefined();
+    const found = { ...configured, invalidCdSubsetCol: params.cdSubsetCol };
+    expect(templateParams(found)).not.toHaveProperty("invalidCdSubsetCol");
+    expect(blockDataModel.getDataFromParams(params).data.invalidCdSubsetCol).toBeUndefined();
   });
 
   test("an absent field is unset: a column is cleared, a field with a default takes it", () => {

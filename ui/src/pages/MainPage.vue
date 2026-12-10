@@ -154,9 +154,9 @@ watch(
   cdSubsetCheck,
   (check) => {
     if (check?.type !== "read") return;
-    const withoutSubsets = check.hasSubsets ? undefined : check.column;
-    if (app.model.data.cdSubsetColWithoutSubsets !== withoutSubsets)
-      app.model.data.cdSubsetColWithoutSubsets = withoutSubsets;
+    const invalidColumn = check.hasSubsets ? undefined : check.column;
+    if (app.model.data.invalidCdSubsetCol !== invalidColumn)
+      app.model.data.invalidCdSubsetCol = invalidColumn;
   },
   { immediate: true },
 );

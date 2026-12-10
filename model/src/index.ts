@@ -108,7 +108,7 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
     if (
       args.cdRef &&
       args.cdSubsetCol !== undefined &&
-      args.cdSubsetCol === data.cdSubsetColWithoutSubsets
+      args.cdSubsetCol === data.invalidCdSubsetCol
     )
       error("The CD4/CD8 subset column has no CD4 or CD8 values");
     // Thresholds have defaults, so an empty one means the user cleared the field.
