@@ -35,7 +35,7 @@ import {
   toIdsAndSpecs,
   toPColumns,
 } from "./columns";
-import { blockDataModel } from "./dataModel";
+import { applyParams, blockDataModel, templateParams } from "./dataModel";
 import type { BlockArgs, BlockData } from "./types";
 
 export { blockDataModel } from "./dataModel";
@@ -47,22 +47,11 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
   // The reverse of the kind's `init`: project the analysis back out so a project
   // can be exported as a template and re-applied. Only what the contract carries
   // — view state is deliberately not restorable this way (see the kind's `BlockParams`).
-  .templateParams((data) => ({
-    title: data.title,
-    mainRef: data.mainRef,
-    contrastFactor: data.contrastFactor,
-    numerators: data.numerators,
-    denominators: data.denominators,
-    covariateRefs: data.covariateRefs,
-    cdRef: data.cdRef,
-    cdSubsetCol: data.cdSubsetCol,
-    findTcrAbPairs: data.findTcrAbPairs,
-    pairingMetadataCol: data.pairingMetadataCol,
-    thresholdCounts: data.thresholdCounts,
-    thresholdSamples: data.thresholdSamples,
-    log2FcThreshold: data.log2FcThreshold,
-    pAdjThreshold: data.pAdjThreshold,
-  }))
+  .templateParams(templateParams)
+
+  // The way back from params to data, for a template applied and for params written onto a
+  // live block. View state is kept.
+  .applyParams(applyParams)
 
   // Project the unified data into the workflow's args shape, even from an incomplete
   // configuration: `argsIssues` decides whether the block may run. Pure function of

@@ -19,7 +19,7 @@ import {
   usePlColumnValueSettings,
   usePlDataTableSettingsV2,
 } from "@platforma-sdk/ui-vue";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useApp } from "../app";
 import { useColumnValues } from "../column_values";
 
@@ -58,13 +58,35 @@ const currentTableState = computed({
   },
 });
 
-// Update page title by dataset
+// The resets below run on the person's own picks only, not as watchers of the data. Params put
+// onto the block from outside (a template, params written onto a live block) arrive whole and
+// consistent; a watcher would undo them, e.g. clear the numerators that came with a new
+// contrast factor.
+
+// Update page title by dataset. A CD4/8 dataset that is now the main one is cleared.
 function setInput(inputRef?: ColumnUniversalId) {
   app.model.data.mainRef = inputRef;
+  if (inputRef !== undefined && app.model.data.cdRef === inputRef) app.model.data.cdRef = undefined;
   if (inputRef) {
     const mainLabel = app.model.outputs.inputOptions?.find((o) => o.value === inputRef)?.label;
     if (mainLabel) app.model.data.title = "Miltenyi TCRdisco - " + mainLabel;
   }
+}
+
+// A new contrast factor names other groups, so the picked ones are cleared.
+function setContrastFactor(id?: ColumnUniversalId) {
+  if (id === app.model.data.contrastFactor) return;
+  app.model.data.contrastFactor = id;
+  app.model.data.numerators = [];
+  app.model.data.denominators = [];
+}
+
+// A contrast factor removed from the design is no longer part of it: it is cleared, and the
+// groups picked from it with it.
+function setCovariates(ids: ColumnUniversalId[]) {
+  app.model.data.covariateRefs = ids;
+  const current = app.model.data.contrastFactor;
+  if (current !== undefined && !ids.includes(current)) setContrastFactor(undefined);
 }
 
 const metadataOptions = computed(() => app.model.outputs.metadataOptions);
@@ -131,44 +153,6 @@ const cdSubsetColError = computed(() => {
   return check?.type === "unavailable" ? check.reason : undefined;
 });
 
-// Reset numerator/denominator only when the contrast factor genuinely changes.
-// Watch the id directly, NOT a fresh `[...]` wrapper: the array wrapper makes
-// Vue's Object.is comparison always report a change, so the callback fired on
-// every `data` reconcile/replacement (which V3 does on each sync) — wiping the
-// user's selection even when the contrast factor was untouched or undefined.
-watch(
-  () => app.model.data.contrastFactor,
-  () => {
-    app.model.data.numerators = [];
-    app.model.data.denominators = [];
-  },
-);
-
-// If the user removes the covariate that was selected as contrast factor, the
-// contrast factor is no longer part of the design — clear it. The watcher above
-// then clears numerators/denominators as a side-effect.
-watch(
-  () => app.model.data.covariateRefs,
-  (covariates) => {
-    const current = app.model.data.contrastFactor;
-    if (current === undefined) return;
-    if (!covariates.includes(current)) {
-      app.model.data.contrastFactor = undefined;
-    }
-  },
-);
-
-// Clear CD4/8 selection if user sets main dataset to the same as CD4/8
-watch(
-  () => app.model.data.mainRef,
-  (mainRef) => {
-    const cdRef = app.model.data.cdRef;
-    if (cdRef && mainRef && cdRef === mainRef) {
-      app.model.data.cdRef = undefined;
-    }
-  },
-);
-
 const requiredError = (v: number | undefined) =>
   v === undefined ? "Value is required" : undefined;
 
@@ -232,7 +216,7 @@ type CdSubsetCheck =
   <PlSlideModal v-model="settingsAreShown">
     <template #title>Settings</template>
     <PlDropdown
-      v-model="app.model.data.mainRef"
+      :model-value="app.model.data.mainRef"
       :options="app.model.outputs.inputOptions"
       label="Select main dataset"
       clearable
@@ -245,10 +229,11 @@ type CdSubsetCheck =
       </template>
     </PlDropdown>
     <PlDropdownMulti
-      v-model="app.model.data.covariateRefs"
+      :model-value="app.model.data.covariateRefs"
       :options="metadataOptions"
       label="Design"
       required
+      @update:model-value="setCovariates"
     >
       <template #tooltip>
         Select the metadata columns that describe your experimental design. These columns will be
@@ -258,10 +243,11 @@ type CdSubsetCheck =
       </template>
     </PlDropdownMulti>
     <PlDropdown
-      v-model="app.model.data.contrastFactor"
+      :model-value="app.model.data.contrastFactor"
       :options="contrastFactorOptions"
       label="Contrast factor"
       required
+      @update:model-value="setContrastFactor"
     >
       <template #tooltip>
         Select the metadata column that defines the experimental groups you want to compare. The
