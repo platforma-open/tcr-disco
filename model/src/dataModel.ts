@@ -1,3 +1,4 @@
+import type { BlockParams } from "@platforma-open/milaboratories.tcrdisco-enrichment.kind";
 import { kind } from "@platforma-open/milaboratories.tcrdisco-enrichment.kind";
 import type {
   ColumnUniversalId,
@@ -20,6 +21,7 @@ import type {
   BlockDataV2,
   BlockDataV3,
   BlockDataV4,
+  BlockDataV5,
   LegacyBlockArgs,
   LegacyUiState,
 } from "./types";
@@ -92,7 +94,7 @@ function withGroupingColorsReseeded(state: BlockData["graphState"]): BlockData["
 // column and are dropped. The pairing column was the label of a metadata column,
 // which names no producing block, so it is dropped, to be picked again. The
 // alignment settings drop the upstream columns they name by anchored ids.
-function toColumnIds(data: BlockDataV4): BlockData {
+function toColumnIds(data: BlockDataV4): BlockDataV5 {
   const { mainRef, cdRef, cdSubsetCol, contrastFactor } = data;
   const contrastColumn = isPlRef(contrastFactor) ? plRefToColumnId(contrastFactor) : undefined;
   return {
@@ -164,7 +166,6 @@ function defaultData(): BlockData {
     pAdjThreshold: 0.05,
     title: "Miltenyi TCRdisco",
     selectedChain: "alpha",
-    cdSubsetColValid: false,
     tableState: createPlDataTableStateV2(),
     tableStateBeta: createPlDataTableStateV2(),
     pairsTableState: createPlDataTableStateV2(),
@@ -212,7 +213,7 @@ export const blockDataModel = new DataModelBuilder({ kind })
       pAdjThreshold: args.pAdjThreshold ?? d.pAdjThreshold,
       title: uiState?.title ?? d.title,
       selectedChain: uiState?.selectedChain ?? d.selectedChain,
-      cdSubsetColValid: uiState?.cdSubsetColValid ?? d.cdSubsetColValid,
+      cdSubsetColValid: uiState?.cdSubsetColValid ?? false,
       tableState: uiState?.tableState ?? d.tableState,
       tableStateBeta: d.tableStateBeta,
       pairsTableState: uiState?.pairsTableState ?? d.pairsTableState,
@@ -246,27 +247,64 @@ export const blockDataModel = new DataModelBuilder({ kind })
     graphStateBeta: withGroupingColorsReseeded(prev.graphStateBeta),
   }))
   // v5: columns become result-pool ids, the compared groups column value ids.
-  .migrate<BlockData>("v5", toColumnIds)
-  // `params` is absent when a block is created by hand rather than from a
-  // template, so every field the kind's contract carries falls back to the same
-  // default a hand-created block gets. Fields the contract deliberately omits
-  // (the CD4/CD8 pair, all view state) are taken from the defaults only.
-  .init(({ params }) => {
-    const d = defaultData();
-    if (params === undefined) return d;
-    return {
-      ...d,
-      title: params.title ?? d.title,
-      mainRef: params.mainRef,
-      contrastFactor: params.contrastFactor,
-      numerators: params.numerators ?? d.numerators,
-      denominators: params.denominators ?? d.denominators,
-      covariateRefs: params.covariateRefs ?? d.covariateRefs,
-      findTcrAbPairs: params.findTcrAbPairs ?? d.findTcrAbPairs,
-      pairingMetadataCol: params.pairingMetadataCol,
-      thresholdCounts: params.thresholdCounts ?? d.thresholdCounts,
-      thresholdSamples: params.thresholdSamples ?? d.thresholdSamples,
-      log2FcThreshold: params.log2FcThreshold ?? d.log2FcThreshold,
-      pAdjThreshold: params.pAdjThreshold ?? d.pAdjThreshold,
-    };
-  });
+  .migrate<BlockDataV5>("v5", toColumnIds)
+  // v6: the CD4/CD8 subset column is checked when the block runs, so the UI's
+  // snapshot of that check no longer gates Run and is dropped.
+  .migrate<BlockData>("v6", ({ cdSubsetColValid: _, ...data }) => data)
+  // Middle layers that know `applyParams` (see index.ts) call this without params and put
+  // the params on with it; older ones hand the params here, so they go through the same
+  // function.
+  .init(({ params }) =>
+    params === undefined ? defaultData() : applyParams(defaultData(), params),
+  );
+
+/** The analysis of `data` as the kind's params: what a template carries for this block. */
+export function templateParams(data: BlockData): BlockParams {
+  return {
+    title: data.title,
+    mainRef: data.mainRef,
+    contrastFactor: data.contrastFactor,
+    numerators: data.numerators,
+    denominators: data.denominators,
+    covariateRefs: data.covariateRefs,
+    cdRef: data.cdRef,
+    cdSubsetCol: data.cdSubsetCol,
+    findTcrAbPairs: data.findTcrAbPairs,
+    pairingMetadataCol: data.pairingMetadataCol,
+    thresholdCounts: data.thresholdCounts,
+    thresholdSamples: data.thresholdSamples,
+    log2FcThreshold: data.log2FcThreshold,
+    pAdjThreshold: data.pAdjThreshold,
+  };
+}
+
+/**
+ * The block's data configured with `params`: every field the kind's params describe is written
+ * from them, everything else (all view state) is kept from `data`. Params are whole, so a field
+ * absent from them is unset: a column or a pick is cleared, a field with a default (title, the
+ * thresholds, pairing) takes it, as a block created by hand has it.
+ *
+ * Writing the default for an absent field means `applyParams(d, templateParams(d))` is not `d`
+ * for data with a field left empty mid-edit (a cleared threshold): it comes back with the
+ * default. Such data cannot run anyway.
+ */
+export function applyParams(data: BlockData, params: BlockParams): BlockData {
+  const d = defaultData();
+  return {
+    ...data,
+    title: params.title ?? d.title,
+    mainRef: params.mainRef,
+    contrastFactor: params.contrastFactor,
+    numerators: params.numerators ?? d.numerators,
+    denominators: params.denominators ?? d.denominators,
+    covariateRefs: params.covariateRefs ?? d.covariateRefs,
+    cdRef: params.cdRef,
+    cdSubsetCol: params.cdSubsetCol,
+    findTcrAbPairs: params.findTcrAbPairs ?? d.findTcrAbPairs,
+    pairingMetadataCol: params.pairingMetadataCol,
+    thresholdCounts: params.thresholdCounts ?? d.thresholdCounts,
+    thresholdSamples: params.thresholdSamples ?? d.thresholdSamples,
+    log2FcThreshold: params.log2FcThreshold ?? d.log2FcThreshold,
+    pAdjThreshold: params.pAdjThreshold ?? d.pAdjThreshold,
+  };
+}

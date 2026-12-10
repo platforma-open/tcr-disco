@@ -19,6 +19,7 @@ import {
   createPlDataTableV3,
   getUniquePartitionKeys,
   hasReachableData,
+  parseColumnValueId,
   TreeNodeAccessor,
 } from "@platforma-sdk/model";
 import {
@@ -35,7 +36,7 @@ import {
   toIdsAndSpecs,
   toPColumns,
 } from "./columns";
-import { blockDataModel } from "./dataModel";
+import { applyParams, blockDataModel, templateParams } from "./dataModel";
 import type { BlockArgs, BlockData } from "./types";
 
 export { blockDataModel } from "./dataModel";
@@ -46,22 +47,12 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
 
   // The reverse of the kind's `init`: project the analysis back out so a project
   // can be exported as a template and re-applied. Only what the contract carries
-  // — view state and the CD4/CD8 pair are deliberately not restorable this way
-  // (see the kind's `BlockParams`).
-  .templateParams((data) => ({
-    title: data.title,
-    mainRef: data.mainRef,
-    contrastFactor: data.contrastFactor,
-    numerators: data.numerators,
-    denominators: data.denominators,
-    covariateRefs: data.covariateRefs,
-    findTcrAbPairs: data.findTcrAbPairs,
-    pairingMetadataCol: data.pairingMetadataCol,
-    thresholdCounts: data.thresholdCounts,
-    thresholdSamples: data.thresholdSamples,
-    log2FcThreshold: data.log2FcThreshold,
-    pAdjThreshold: data.pAdjThreshold,
-  }))
+  // — view state is deliberately not restorable this way (see the kind's `BlockParams`).
+  .templateParams(templateParams)
+
+  // The way back from params to data, for a template applied and for params written onto a
+  // live block. View state is kept.
+  .applyParams(applyParams)
 
   // Project the unified data into the workflow's args shape, even from an incomplete
   // configuration: `argsIssues` decides whether the block may run. Pure function of
@@ -92,11 +83,34 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
     if (args.contrastFactor === undefined) error("Contrast factor is required");
     if (args.numerators.length === 0) error("Select at least one numerator");
     if (args.denominators.length === 0) error("Select at least one denominator");
-    // CD4/CD8 dataset is optional; when set, its subset column must be chosen and
-    // must actually contain CD4/CD8 values (checked by the UI from the column's
-    // values, snapshotted into data.cdSubsetColValid on the user's column selection).
-    if (args.cdRef && (args.cdSubsetCol === undefined || !data.cdSubsetColValid))
-      error("Selected CD4/CD8 subset column must contain CD4 or CD8 values");
+    // The settings offer only what keeps the analysis whole; params from a template or written
+    // onto the block come without them, so the same rules are checked here.
+    // The workflow takes the contrast column from the design's covariates table.
+    if (args.contrastFactor !== undefined && !args.covariateRefs.includes(args.contrastFactor))
+      error("Contrast factor must be one of the Design columns");
+    // The workflow takes only the value of a pick, so a value of another column would be
+    // compared as if it were the contrast factor's.
+    if (args.contrastFactor !== undefined) {
+      const ofOtherColumn = (picks: typeof args.numerators) =>
+        picks.some((pick) => parseColumnValueId(pick).column !== args.contrastFactor);
+      if (ofOtherColumn(args.numerators)) error("Numerators must be values of the contrast factor");
+      if (ofOtherColumn(args.denominators))
+        error("Denominators must be values of the contrast factor");
+    }
+    if (args.cdRef !== undefined && args.cdRef === args.mainRef)
+      error("CD4/8 dataset must differ from the main dataset");
+    // CD4/CD8 dataset is optional; when set, its subset column must be chosen. Whether
+    // the column holds CD4 or CD8 values is a matter of its data, which args cannot
+    // read. The settings read the values and record a column found without them; Run is
+    // blocked only on that finding, never on its absence, so a block set up from params
+    // still runs, and its run stops first thing on such a column (subset-assignment.R).
+    if (args.cdRef && args.cdSubsetCol === undefined) error("Select the CD4/CD8 subset column");
+    if (
+      args.cdRef &&
+      args.cdSubsetCol !== undefined &&
+      args.cdSubsetCol === data.invalidCdSubsetCol
+    )
+      error("The CD4/CD8 subset column has no CD4 or CD8 values");
     // Thresholds have defaults, so an empty one means the user cleared the field.
     // The run stays gated until a number is back in it.
     if (args.thresholdCounts === undefined) error("Min UMI counts is required");

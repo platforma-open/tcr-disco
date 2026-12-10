@@ -33,6 +33,8 @@ export function parseInitializationParams(value: unknown): BlockParams {
     numerators,
     denominators,
     covariateRefs,
+    cdRef,
+    cdSubsetCol,
     findTcrAbPairs,
     pairingMetadataCol,
     thresholdCounts,
@@ -47,6 +49,8 @@ export function parseInitializationParams(value: unknown): BlockParams {
   requireColumnValueArray("numerators", numerators);
   requireColumnValueArray("denominators", denominators);
   requireColumnArray("covariateRefs", covariateRefs);
+  requireColumn("cdRef", cdRef);
+  requireColumn("cdSubsetCol", cdSubsetCol);
   requireBoolean("findTcrAbPairs", findTcrAbPairs);
   requireColumn("pairingMetadataCol", pairingMetadataCol);
   requireCount("thresholdCounts", thresholdCounts);
@@ -61,6 +65,8 @@ export function parseInitializationParams(value: unknown): BlockParams {
     numerators,
     denominators,
     covariateRefs,
+    cdRef,
+    cdSubsetCol,
     findTcrAbPairs,
     pairingMetadataCol,
     thresholdCounts,
