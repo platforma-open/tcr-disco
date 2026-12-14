@@ -31,11 +31,12 @@ export type BlockData = {
 
   // --- UI-only state (never projected) ---
   title?: string;
+  // The subset column whose values the settings read and found no CD4 or CD8 among.
+  // argsIssues keeps Run disabled while it is the picked column. Only the settings write
+  // it, so a block set up from params never has it: its run checks the values itself
+  // (subset-assignment.R). Picking another column lifts the block without a write.
+  invalidCdSubsetCol?: ColumnUniversalId;
   selectedChain?: "alpha" | "beta";
-  // Whether the chosen cdSubsetCol contains CD4/CD8 values. Snapshotted by the
-  // UI on the user's cdSubsetCol selection from its check of the column's values,
-  // then read by the model's argsIssues. See ui/src/pages/MainPage.vue.
-  cdSubsetColValid: boolean;
   // Per-chain table state. The main table's columns (and thus the default-filter
   // column ids) differ between topDegPFAlpha and topDegPFBeta, so alpha and beta
   // must not share one state — otherwise switching chains leaves a chain's filter
@@ -120,6 +121,11 @@ export type BlockDataV3 = Omit<BlockDataV2, "graphStateBeta" | "frequenciesHeatm
 
 // Data as stored at version "v4": the same shape, with the volcano colors reseeded.
 export type BlockDataV4 = BlockDataV3;
+
+// Data as stored at version "v5": columns as result-pool ids, and still the UI's
+// snapshot of whether the CD4/CD8 subset column holds CD4 or CD8 values, which
+// gated Run until the check moved to the run itself.
+export type BlockDataV5 = BlockData & { cdSubsetColValid: boolean };
 
 // V1 on-disk shapes, consumed once by `upgradeLegacy` in dataModel.ts. These
 // mirror the pre-V3 `.withArgs` / `.withUiState` types verbatim, including the

@@ -19,14 +19,7 @@ import type { ColumnUniversalId, ColumnValueId } from "@milaboratories/pl-model-
  * names the column it was picked from, and through it the block that produced
  * the value.
  *
- * Two analysis fields are deliberately absent, and both for the same reason:
- * `cdRef` and `cdSubsetCol` (the CD4/CD8 subset source and its column). The args
- * lambda refuses a `cdRef` whose subset column has not been confirmed to hold
- * CD4/CD8 values, and that confirmation (`cdSubsetColValid`) is only produced by
- * the UI when a user picks the column. A template-set pair would arrive
- * unconfirmed and leave the block permanently args-invalid, so admitting them
- * needs a validation path that does not depend on a user gesture. Adding fields
- * later is additive; removing them is not.
+ * Adding fields later is additive; removing them is not.
  */
 export type BlockParams = {
   /** Block label in the project tree. Falls back to "Miltenyi TCRdisco". */
@@ -46,6 +39,19 @@ export type BlockParams = {
 
   /** Further metadata columns entered into the differential-abundance design as covariates. */
   covariateRefs?: ColumnUniversalId[];
+
+  /**
+   * Clonotype dataset of sorted CD4 and CD8 samples, to assign the main dataset's
+   * clonotypes to a T cell subset. No subset assignment when absent.
+   */
+  cdRef?: ColumnUniversalId;
+
+  /**
+   * Metadata column naming each sample of `cdRef` as CD4 or CD8 (any letter case).
+   * Required when `cdRef` is set. Its values are checked when the block runs: a
+   * column with neither CD4 nor CD8 fails the run with a message saying so.
+   */
+  cdSubsetCol?: ColumnUniversalId;
 
   /** Correlate alpha/beta clonotype frequencies across target samples to predict chain pairs. */
   findTcrAbPairs?: boolean;

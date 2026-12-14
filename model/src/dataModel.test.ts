@@ -1,3 +1,4 @@
+import type { BlockParams } from "@platforma-open/milaboratories.tcrdisco-enrichment.kind";
 import { kind } from "@platforma-open/milaboratories.tcrdisco-enrichment.kind";
 import {
   createColumnValueId,
@@ -7,7 +8,7 @@ import {
   parseColumnValueId,
 } from "@platforma-sdk/model";
 import { describe, expect, test } from "vitest";
-import { blockDataModel } from "./dataModel";
+import { applyParams, blockDataModel, templateParams } from "./dataModel";
 
 const ref = (blockId: string, name: string) => ({ __isRef: true, blockId, name });
 
@@ -57,6 +58,7 @@ describe("v5 migration", () => {
       pairingMetadataCol: _pairingMetadataCol,
       numerators: _numerators,
       denominators: _denominators,
+      cdSubsetColValid: _cdSubsetColValid,
       ...unchanged
     } = storedAtV4;
     expect(data).toMatchObject(unchanged);
@@ -88,7 +90,8 @@ describe("v5 migration", () => {
   });
 
   test("the migrated picks are what the kind accepts", () => {
-    const { mainRef, contrastFactor, numerators, denominators, covariateRefs } = data;
+    const { mainRef, contrastFactor, numerators, denominators, covariateRefs, cdRef, cdSubsetCol } =
+      data;
     expect(() =>
       kind.parseInitializationParams({
         mainRef,
@@ -96,6 +99,8 @@ describe("v5 migration", () => {
         numerators,
         denominators,
         covariateRefs,
+        cdRef,
+        cdSubsetCol,
       }),
     ).not.toThrow();
   });
@@ -157,7 +162,7 @@ describe("v5 migration of the alignment settings", () => {
 describe("kind params", () => {
   const notAnOutput = createLocalPObjectId(["main"], "pf/abundance");
 
-  test.each(["mainRef", "contrastFactor", "pairingMetadataCol"])(
+  test.each(["mainRef", "contrastFactor", "cdRef", "cdSubsetCol", "pairingMetadataCol"])(
     "%s rejects a column id that is not another block's output",
     (field) => {
       expect(() => kind.parseInitializationParams({ [field]: notAnOutput })).toThrow(
@@ -173,6 +178,15 @@ describe("kind params", () => {
   });
 });
 
+describe("v6 migration", () => {
+  test("the UI's check of the CD4/CD8 subset column is dropped, the pair is kept", () => {
+    const { data } = blockDataModel.migrate({ version: "v4", data: storedAtV4 });
+    expect(data).not.toHaveProperty("cdSubsetColValid");
+    expect(data.cdRef).toBe(createGlobalPObjectId("annotation", "cd.score"));
+    expect(data.cdSubsetCol).toBe(createGlobalPObjectId("annotation", "cd.subset"));
+  });
+});
+
 describe("data saved before v4", () => {
   test("reaches the column ids through the v5 migration", () => {
     const { data } = blockDataModel.migrate({ version: "v3", data: storedAtV4 });
@@ -184,5 +198,61 @@ describe("data saved before v4", () => {
       "day 7",
     ]);
     expect(data.pairingMetadataCol).toBeUndefined();
+  });
+});
+
+describe("params", () => {
+  const defaults = blockDataModel.initialData();
+  const configured = blockDataModel.migrate({ version: "v4", data: storedAtV4 }).data;
+  const donor = createGlobalPObjectId("samples", "metadata.donor");
+  const params: BlockParams = {
+    title: "Day 14 vs day 0",
+    mainRef: createGlobalPObjectId("mixcr", "abundance"),
+    contrastFactor: contrastColumn,
+    numerators: [createColumnValueId({ column: contrastColumn, value: "day 14" })],
+    denominators: [createColumnValueId({ column: contrastColumn, value: "day 0" })],
+    covariateRefs: [contrastColumn, donor],
+    cdRef: createGlobalPObjectId("annotation", "cd.score"),
+    cdSubsetCol: createGlobalPObjectId("samples", "metadata.subset"),
+    findTcrAbPairs: true,
+    thresholdCounts: 5,
+    thresholdSamples: 2,
+    log2FcThreshold: 1,
+    pAdjThreshold: 0.01,
+  };
+
+  test("what params describe comes from them, whatever the block held", () => {
+    expect(templateParams(applyParams(configured, params))).toEqual(
+      templateParams(applyParams(defaults, params)),
+    );
+  });
+
+  test("params taken from a block and put back leave it as it was", () => {
+    expect(applyParams(configured, templateParams(configured))).toEqual(configured);
+  });
+
+  test("view state is kept", () => {
+    const applied = applyParams(configured, params);
+    expect(applied.selectedChain).toBe("beta");
+    expect(applied.alignmentModel).toEqual(configured.alignmentModel);
+  });
+
+  test("a block from params starts without the settings' finding on its subset column", () => {
+    const found = { ...configured, invalidCdSubsetCol: params.cdSubsetCol };
+    expect(templateParams(found)).not.toHaveProperty("invalidCdSubsetCol");
+    expect(blockDataModel.getDataFromParams(params).data.invalidCdSubsetCol).toBeUndefined();
+  });
+
+  test("an absent field is unset: a column is cleared, a field with a default takes it", () => {
+    const applied = applyParams(configured, { mainRef: params.mainRef });
+    expect(applied.cdRef).toBeUndefined();
+    expect(applied.contrastFactor).toBeUndefined();
+    expect(applied.numerators).toEqual([]);
+    expect(applied.thresholdCounts).toBe(defaults.thresholdCounts);
+    expect(applied.title).toBe(defaults.title);
+  });
+
+  test("a block made from params where applyParams is not known gets the same data", () => {
+    expect(blockDataModel.getDataFromParams(params).data).toEqual(applyParams(defaults, params));
   });
 });

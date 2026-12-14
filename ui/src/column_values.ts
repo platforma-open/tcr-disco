@@ -6,7 +6,8 @@ import { shallowRef, watch } from "vue";
 /** The distinct values of a picked column, as far as they are read. */
 export type ColumnValuesState =
   | { readonly type: "loading" }
-  | { readonly type: "read"; readonly values: string[] }
+  /** `column` is the pick the values were read for. */
+  | { readonly type: "read"; readonly column: ColumnUniversalId; readonly values: string[] }
   | { readonly type: "failed"; readonly message: string };
 
 /**
@@ -44,7 +45,11 @@ export function useColumnValues(params: {
       readColumnValueOptions(source).then(
         (options) => {
           if (current === request) {
-            state.value = { type: "read", values: options.map((option) => option.label) };
+            state.value = {
+              type: "read",
+              column,
+              values: options.map((option) => option.label),
+            };
           }
         },
         (error: unknown) => {

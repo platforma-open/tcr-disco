@@ -20,6 +20,8 @@ const cdSubsetCol = createGlobalPObjectId("samples", "metadata.subset");
 const condition = createGlobalPObjectId("samples", "metadata.condition");
 const day7 = createColumnValueId({ column: condition, value: "day 7" });
 const day0 = createColumnValueId({ column: condition, value: "day 0" });
+const donor = createGlobalPObjectId("samples", "metadata.donor");
+const donorA = createColumnValueId({ column: donor, value: "A" });
 
 const configured = {
   mainRef: main,
@@ -32,7 +34,6 @@ const configured = {
   thresholdSamples: 3,
   log2FcThreshold: 3,
   pAdjThreshold: 0.05,
-  cdSubsetColValid: false,
 };
 
 describe("args issues", () => {
@@ -43,8 +44,8 @@ describe("args issues", () => {
     });
   });
 
-  test("a CD4/CD8 dataset with a subset column holding CD4 or CD8 values is runnable", () => {
-    const data = { ...configured, cdRef: cdDataset, cdSubsetCol, cdSubsetColValid: true };
+  test("a CD4/CD8 dataset with its subset column is runnable, its values checked by the run", () => {
+    const data = { ...configured, cdRef: cdDataset, cdSubsetCol };
     expect(deriveArgs(data)).toMatchObject({
       value: { cdRef: cdDataset, cdSubsetCol },
       issues: [],
@@ -74,13 +75,38 @@ describe("args issues", () => {
     },
     {
       why: "a CD4/CD8 dataset without a subset column",
-      data: { ...configured, cdRef: cdDataset, cdSubsetColValid: true },
-      message: "Selected CD4/CD8 subset column must contain CD4 or CD8 values",
+      data: { ...configured, cdRef: cdDataset },
+      message: "Select the CD4/CD8 subset column",
     },
     {
-      why: "a CD4/CD8 subset column without CD4 or CD8 values",
-      data: { ...configured, cdRef: cdDataset, cdSubsetCol, cdSubsetColValid: false },
-      message: "Selected CD4/CD8 subset column must contain CD4 or CD8 values",
+      why: "a contrast factor that is not a Design column",
+      data: { ...configured, covariateRefs: [donor] },
+      message: "Contrast factor must be one of the Design columns",
+    },
+    {
+      why: "a numerator of another column",
+      data: { ...configured, covariateRefs: [condition, donor], numerators: [donorA] },
+      message: "Numerators must be values of the contrast factor",
+    },
+    {
+      why: "a denominator of another column",
+      data: { ...configured, covariateRefs: [condition, donor], denominators: [day0, donorA] },
+      message: "Denominators must be values of the contrast factor",
+    },
+    {
+      why: "a CD4/CD8 dataset that is the main dataset",
+      data: { ...configured, cdRef: main, cdSubsetCol },
+      message: "CD4/8 dataset must differ from the main dataset",
+    },
+    {
+      why: "a subset column the settings found without CD4 or CD8 values",
+      data: {
+        ...configured,
+        cdRef: cdDataset,
+        cdSubsetCol,
+        invalidCdSubsetCol: cdSubsetCol,
+      },
+      message: "The CD4/CD8 subset column has no CD4 or CD8 values",
     },
     {
       why: "no min UMI counts",
@@ -111,7 +137,22 @@ describe("args issues", () => {
   });
 
   test("a subset column left picked after the CD4/CD8 dataset is removed does not block Run", () => {
-    const data = { ...configured, cdSubsetCol, cdSubsetColValid: false };
+    const data = { ...configured, cdSubsetCol };
+    expect(deriveArgs(data)).toMatchObject({ issues: [] });
+  });
+
+  test("a column found without CD4 or CD8 values blocks Run no more once another is picked", () => {
+    const data = {
+      ...configured,
+      cdRef: cdDataset,
+      cdSubsetCol,
+      invalidCdSubsetCol: condition,
+    };
+    expect(deriveArgs(data)).toMatchObject({ issues: [] });
+  });
+
+  test("a column found without CD4 or CD8 values does not block Run without a CD4/CD8 dataset", () => {
+    const data = { ...configured, cdSubsetCol, invalidCdSubsetCol: cdSubsetCol };
     expect(deriveArgs(data)).toMatchObject({ issues: [] });
   });
 

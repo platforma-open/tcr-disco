@@ -160,6 +160,21 @@ if (length(repeatedSamples) > 0) {
 
 # Load CD4 and CD8 dataframe (optional step)
 if (!is.na(cd_alpha) && !is.na(cd_beta) && !is.na(cd_subset_col)) {
+  # The subset column must name samples as CD4 or CD8 (any letter case), matched as
+  # create_subsets_df matches them. This is the check that once kept Run disabled,
+  # made in the block's settings; it is made here so a block set up from params alone
+  # gets it too. The message is the one that kept Run disabled.
+  if (!cd_subset_col %in% colnames(metadata_table)) {
+    stop(paste0("The CD4/CD8 subset column '", cd_subset_col, "' is not in the sample metadata."))
+  }
+  subset_values <- toupper(as.character(metadata_table[[cd_subset_col]]))
+  if (!any(subset_values %in% c("CD4", "CD8"))) {
+    stop(paste0(
+      "Selected CD4/CD8 subset column must contain CD4 or CD8 values. ",
+      "Column '", cd_subset_col, "' has none."
+    ))
+  }
+
   # Load CD data
   cd_alpha_table <- read.table(cd_alpha, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
   cd_beta_table <- read.table(cd_beta, header = TRUE, sep = "\t", stringsAsFactors = FALSE)

@@ -58,13 +58,35 @@ const currentTableState = computed({
   },
 });
 
-// Update page title by dataset
+// The resets below run on the person's own picks only, not as watchers of the data. Params put
+// onto the block from outside (a template, params written onto a live block) arrive whole and
+// consistent; a watcher would undo them, e.g. clear the numerators that came with a new
+// contrast factor.
+
+// Update page title by dataset. A CD4/8 dataset that is now the main one is cleared.
 function setInput(inputRef?: ColumnUniversalId) {
   app.model.data.mainRef = inputRef;
+  if (inputRef !== undefined && app.model.data.cdRef === inputRef) app.model.data.cdRef = undefined;
   if (inputRef) {
     const mainLabel = app.model.outputs.inputOptions?.find((o) => o.value === inputRef)?.label;
     if (mainLabel) app.model.data.title = "Miltenyi TCRdisco - " + mainLabel;
   }
+}
+
+// A new contrast factor names other groups, so the picked ones are cleared.
+function setContrastFactor(id?: ColumnUniversalId) {
+  if (id === app.model.data.contrastFactor) return;
+  app.model.data.contrastFactor = id;
+  app.model.data.numerators = [];
+  app.model.data.denominators = [];
+}
+
+// A contrast factor removed from the design is no longer part of it: it is cleared, and the
+// groups picked from it with it.
+function setCovariates(ids: ColumnUniversalId[]) {
+  app.model.data.covariateRefs = ids;
+  const current = app.model.data.contrastFactor;
+  if (current !== undefined && !ids.includes(current)) setContrastFactor(undefined);
 }
 
 const metadataOptions = computed(() => app.model.outputs.metadataOptions);
@@ -102,10 +124,7 @@ const cdSubsetValues = useColumnValues({
 });
 
 // The CD4/8 check of the values of the selected subset column. `undefined` while
-// no subset column is picked. Read-only derivation (output -> local reactive
-// state), NOT a write back to data, so it is not a hairpin — it drives the live
-// UI warning below. The authoritative gate value (data.cdSubsetColValid) is
-// snapshotted separately, only on user gesture.
+// no subset column is picked. Drives the live warning below.
 const cdSubsetCheck = computed((): CdSubsetCheck | undefined => {
   const state = cdSubsetValues.value;
   if (state === undefined) return undefined;
@@ -117,6 +136,7 @@ const cdSubsetCheck = computed((): CdSubsetCheck | undefined => {
   }
   return {
     type: "read",
+    column: state.column,
     hasSubsets: state.values.some((value) => {
       const label = value.toLowerCase();
       return label === "cd4" || label === "cd8";
@@ -125,71 +145,27 @@ const cdSubsetCheck = computed((): CdSubsetCheck | undefined => {
   };
 });
 
+// A column read without CD4 or CD8 values is recorded in data, and the model keeps Run
+// disabled while it stays picked. Only a read result is written: while the values load or
+// cannot be read, nothing is known, and a block whose settings are never opened is left to
+// the run's own check (subset-assignment.R). Written only on a change, since every recompute
+// of the output reads the values again.
+watch(
+  cdSubsetCheck,
+  (check) => {
+    if (check?.type !== "read") return;
+    const invalidColumn = check.hasSubsets ? undefined : check.column;
+    if (app.model.data.invalidCdSubsetCol !== invalidColumn)
+      app.model.data.invalidCdSubsetCol = invalidColumn;
+  },
+  { immediate: true },
+);
+
 // Why the subset column cannot be checked, shown under its picker.
 const cdSubsetColError = computed(() => {
   const check = cdSubsetCheck.value;
   return check?.type === "unavailable" ? check.reason : undefined;
 });
-
-// Snapshot the CD4/8 validity into data only in response to the user's column
-// selection. Validity comes from the column values, read after the selection, so
-// it can't be written synchronously in the gesture handler; instead the handler
-// arms `awaitingCdValidation` (per-client, never synced) and the watcher below
-// writes once the check for the new column settles. A column that is gone or
-// cannot be read settles it as invalid. Because the flag is local, only the
-// client that made the selection writes — no multi-client write race.
-const awaitingCdValidation = ref(false);
-
-function onCdSubsetColChange(id?: ColumnUniversalId) {
-  app.model.data.cdSubsetCol = id;
-  app.model.data.cdSubsetColValid = false; // close the run gate until re-verified
-  awaitingCdValidation.value = id !== undefined;
-}
-
-watch(cdSubsetCheck, (check) => {
-  if (!awaitingCdValidation.value) return; // only the client that just selected
-  if (check === undefined || check.type === "loading") return;
-  app.model.data.cdSubsetColValid = check.type === "read" && check.hasSubsets;
-  awaitingCdValidation.value = false;
-});
-
-// Reset numerator/denominator only when the contrast factor genuinely changes.
-// Watch the id directly, NOT a fresh `[...]` wrapper: the array wrapper makes
-// Vue's Object.is comparison always report a change, so the callback fired on
-// every `data` reconcile/replacement (which V3 does on each sync) — wiping the
-// user's selection even when the contrast factor was untouched or undefined.
-watch(
-  () => app.model.data.contrastFactor,
-  () => {
-    app.model.data.numerators = [];
-    app.model.data.denominators = [];
-  },
-);
-
-// If the user removes the covariate that was selected as contrast factor, the
-// contrast factor is no longer part of the design — clear it. The watcher above
-// then clears numerators/denominators as a side-effect.
-watch(
-  () => app.model.data.covariateRefs,
-  (covariates) => {
-    const current = app.model.data.contrastFactor;
-    if (current === undefined) return;
-    if (!covariates.includes(current)) {
-      app.model.data.contrastFactor = undefined;
-    }
-  },
-);
-
-// Clear CD4/8 selection if user sets main dataset to the same as CD4/8
-watch(
-  () => app.model.data.mainRef,
-  (mainRef) => {
-    const cdRef = app.model.data.cdRef;
-    if (cdRef && mainRef && cdRef === mainRef) {
-      app.model.data.cdRef = undefined;
-    }
-  },
-);
 
 const requiredError = (v: number | undefined) =>
   v === undefined ? "Value is required" : undefined;
@@ -203,6 +179,8 @@ type CdSubsetCheck =
   | { type: "unavailable"; reason: string }
   | {
       type: "read";
+      /** The subset column the values were read from. */
+      column: ColumnUniversalId;
       /** Whether any value is "CD4" or "CD8", in any letter case. */
       hasSubsets: boolean;
       /** The first values of the column, in natural order, to show when it has no subsets. */
@@ -254,7 +232,7 @@ type CdSubsetCheck =
   <PlSlideModal v-model="settingsAreShown">
     <template #title>Settings</template>
     <PlDropdown
-      v-model="app.model.data.mainRef"
+      :model-value="app.model.data.mainRef"
       :options="app.model.outputs.inputOptions"
       label="Select main dataset"
       clearable
@@ -267,10 +245,11 @@ type CdSubsetCheck =
       </template>
     </PlDropdown>
     <PlDropdownMulti
-      v-model="app.model.data.covariateRefs"
+      :model-value="app.model.data.covariateRefs"
       :options="metadataOptions"
       label="Design"
       required
+      @update:model-value="setCovariates"
     >
       <template #tooltip>
         Select the metadata columns that describe your experimental design. These columns will be
@@ -280,10 +259,11 @@ type CdSubsetCheck =
       </template>
     </PlDropdownMulti>
     <PlDropdown
-      v-model="app.model.data.contrastFactor"
+      :model-value="app.model.data.contrastFactor"
       :options="contrastFactorOptions"
       label="Contrast factor"
       required
+      @update:model-value="setContrastFactor"
     >
       <template #tooltip>
         Select the metadata column that defines the experimental groups you want to compare. The
@@ -402,12 +382,11 @@ type CdSubsetCheck =
       </PlDropdown>
       <PlDropdown
         v-if="app.model.data.cdRef"
-        :model-value="app.model.data.cdSubsetCol"
+        v-model="app.model.data.cdSubsetCol"
         :options="metadataOptions"
         :error="cdSubsetColError"
         label="CD4/8 metadata column"
         clearable
-        @update:model-value="onCdSubsetColChange"
       >
         <template #tooltip>
           Select the metadata column from the CD4/8 dataset that contains the cell subset labels.
