@@ -10,17 +10,21 @@ suppressMessages(library("jsonlite"))
 # 1.  *run DESeq2*
 run_deseq = function(main_table, covariates_table, contrast_col,
   numerators, denominators, output_folder, fraction_for_filter, min_counts, threshold_counts,
-  threshold_samples, fdr_cut, fc_cut) {
+  threshold_samples, fdr_cut, fc_cut, sample_ids = NULL) {
 
   # Aggregate counts by internalSampleId and clonotypeKey
   # Use clonotypeKey first to match group_by order
   aggregated <- aggregate(count ~ clonotypeKey + internalSampleId, 
                           data = main_table, FUN = sum)
   
-  # The sample universe comes from the metadata, not from whatever is left in the data. On a
-  # subset run a sample may hold none of the selected clonotypes, and it has to enter the model
-  # as zero counts instead of dropping out of the comparison.
-  unique_samples <- unique(covariates_table$Sample)
+  # The chain's sample universe. On a subset run the caller passes the samples the QC left for
+  # this chain, because a sample may hold none of the selected clonotypes and has to enter the
+  # model as zero counts instead of dropping out of the comparison. Otherwise the samples come
+  # from the data, as before. Never the whole metadata: the QC gives each chain its own samples.
+  if (is.null(sample_ids)) {
+    sample_ids <- unique(aggregated$internalSampleId)
+  }
+  unique_samples <- intersect(sample_ids, covariates_table$Sample)
   aggregated <- aggregated[aggregated$internalSampleId %in% unique_samples, ]
   # Clonotype order still follows the data (matches group_by + summarise order)
   unique_clonotypes <- unique(aggregated$clonotypeKey)
@@ -196,6 +200,14 @@ option_list <- list(
     type = "character", default = "metadata.tsv",
     help = "Path to metadata TSV file", metavar = "character"
   ),
+  make_option(c("--alpha_samples"),
+    type = "character", default = NULL,
+    help = "Optional TSV of the alpha samples left by the QC, used on subset runs", metavar = "character"
+  ),
+  make_option(c("--beta_samples"),
+    type = "character", default = NULL,
+    help = "Optional TSV of the beta samples left by the QC, used on subset runs", metavar = "character"
+  ),
   make_option(c("-t", "--contrast_factor"),
     type = "character", default = NULL,
     help = "Column name in metadata for the contrast",
@@ -239,6 +251,13 @@ opt <- parse_args(opt_parser)
 main_alpha <- opt$main_alpha
 main_beta <- opt$main_beta
 covariates <- opt$covariates
+# Only a subset run passes these; otherwise each chain's samples come from its own table.
+read_sample_ids <- function(path) {
+  if (is.null(path) || !nzchar(path)) return(NULL)
+  unique(read.table(path, header = TRUE, sep = "\t", stringsAsFactors = FALSE)$internalSampleId)
+}
+alpha_sample_ids <- read_sample_ids(opt$alpha_samples)
+beta_sample_ids <- read_sample_ids(opt$beta_samples)
 contrast_col <- opt$contrast_factor
 numerator <- opt$numerator
 denominators <- opt$denominators
@@ -298,7 +317,7 @@ if (empty_alpha) {
 } else {
   deseq_results_alpha <- run_deseq(main_alpha_table, covariates_table, contrast_col,
     numerators, denominators, output_folder, fraction_for_filter, min_counts,
-    threshold_counts, threshold_samples, fdr_cut, fc_cut)
+    threshold_counts, threshold_samples, fdr_cut, fc_cut, alpha_sample_ids)
   res_alpha <- deseq_results_alpha$res_df
   deg_alpha <- deseq_results_alpha$deg_df
   if (nrow(res_alpha) == 0) {
@@ -314,7 +333,7 @@ if (empty_beta) {
 } else {
   deseq_results_beta <- run_deseq(main_beta_table, covariates_table, contrast_col,
     numerators, denominators, output_folder, fraction_for_filter, min_counts,
-    threshold_counts, threshold_samples, fdr_cut, fc_cut)
+    threshold_counts, threshold_samples, fdr_cut, fc_cut, beta_sample_ids)
   res_beta <- deseq_results_beta$res_df
   deg_beta <- deseq_results_beta$deg_df
   if (nrow(res_beta) == 0) {

@@ -99,27 +99,33 @@ self.body(func(inputs) {
 
 	// Subset run: cut each chain to its subset only after the QC above, which compares the
 	// chains' clonotype counts per sample and would misread a cut chain.
+	alphaSamplesTsv := undefined
+	betaSamplesTsv := undefined
 	if !is_undefined(inputs.alphaSubsetTsv) || !is_undefined(inputs.betaSubsetTsv) {
 		// No cpu/mem: pt sizes the step from its input, which can be large.
 		subsetWf := pt.workflow()
-		cut := func(tableTsv, subsetTsv, fileName) {
+		cut := func(tableTsv, subsetTsv, fileName, samplesFileName) {
+			table := subsetWf.frame(tableTsv, { xsvType: "tsv", inferSchema: false })
+			// The chain's samples as the QC left them. A sample may hold none of the subset's
+			// clonotypes and would otherwise vanish from the comparison instead of counting as zero.
+			table.select("internalSampleId").unique().save(samplesFileName)
 			keys := subsetWf.frame(subsetTsv, { xsvType: "tsv", inferSchema: false }).select("clonotypeKey")
-			subsetWf.frame(tableTsv, { xsvType: "tsv", inferSchema: false }).
-				join(keys, { how: "inner", on: "clonotypeKey" }).
-				save(fileName)
+			table.join(keys, { how: "inner", on: "clonotypeKey" }).save(fileName)
 		}
 		if !is_undefined(inputs.alphaSubsetTsv) {
-			cut(mainAlphaTsv, inputs.alphaSubsetTsv, "main_alpha_table.tsv")
+			cut(mainAlphaTsv, inputs.alphaSubsetTsv, "main_alpha_table.tsv", "alpha_samples.tsv")
 		}
 		if !is_undefined(inputs.betaSubsetTsv) {
-			cut(mainBetaTsv, inputs.betaSubsetTsv, "main_beta_table.tsv")
+			cut(mainBetaTsv, inputs.betaSubsetTsv, "main_beta_table.tsv", "beta_samples.tsv")
 		}
 		subsetRun := subsetWf.run()
 		if !is_undefined(inputs.alphaSubsetTsv) {
 			mainAlphaTsv = subsetRun.getFile("main_alpha_table.tsv")
+			alphaSamplesTsv = subsetRun.getFile("alpha_samples.tsv")
 		}
 		if !is_undefined(inputs.betaSubsetTsv) {
 			mainBetaTsv = subsetRun.getFile("main_beta_table.tsv")
+			betaSamplesTsv = subsetRun.getFile("beta_samples.tsv")
 		}
 	}
 
@@ -171,6 +177,16 @@ self.body(func(inputs) {
 			saveFile("DA_beta.csv").
 			saveFile("topTable_beta.csv").
 			saveFileContent("report.txt")
+
+	// Only on a subset run: without these the script takes each chain's samples from its table.
+	if !is_undefined(alphaSamplesTsv) {
+		diffExec.addFile("alphaSamples.tsv", alphaSamplesTsv).
+			arg("--alpha_samples").arg("alphaSamples.tsv")
+	}
+	if !is_undefined(betaSamplesTsv) {
+		diffExec.addFile("betaSamples.tsv", betaSamplesTsv).
+			arg("--beta_samples").arg("betaSamples.tsv")
+	}
 	
 	for numerator in inputs.numerators {
 		numerator = string(numerator)
