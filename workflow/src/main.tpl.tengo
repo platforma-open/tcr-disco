@@ -1,3 +1,4 @@
+memory := import(":memory")
 wf := import("@platforma-sdk/workflow-tengo:workflow")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pframes := import("@platforma-sdk/workflow-tengo:pframes")
@@ -48,8 +49,7 @@ columnIdToRef := func(id) {
 
 // Helper function to process results for one chain type
 processChainResults := func(mainSpec, inputType, log2FcThreshold, pAdjThreshold, trace,
-blockId, denominators, topTableFile, daFile, defaultConvMem, defaultConvCpu,
-							topDegBuilder, cdSubsetCol) {
+	denominators, topTableFile, topDegBuilder, cdSubsetCol) {
 	topTableImportParams := topTablePfconvParamsLib.getColumns(copy(mainSpec), inputType,
 															log2FcThreshold,
 															pAdjThreshold,
@@ -58,7 +58,7 @@ blockId, denominators, topTableFile, daFile, defaultConvMem, defaultConvCpu,
 	topTablePf := xsv.importFile(topTableFile, "csv", topTableImportParams, 
 														// This changes output format from default to per column
 														// So key will be column name and values spec and data
-														{splitDataAndSpec: true, mem: defaultConvMem, cpu: defaultConvCpu})
+														memory.importOptions(true))
 	
 	for columnName, value in topTablePf { 
 		columnData := value.data
@@ -219,16 +219,13 @@ wf.body(func(args) {
 	}
 	outputs := {}
 
-	// Set default conversion memory and CPU
-	defaultConvMem := "16GiB"
-	defaultConvCpu := 1
+	// Let PTabler size exports from input bytes and retry on supported queues.
 
 	covariates := []
 	for _, v in args.metaRefs {
 		covariates = append(covariates, v)
 	}
-	// convert PColumns to csv
-	covariatesTsv := xsv.exportFrame(covariates, "tsv", {mem: defaultConvMem, cpu: defaultConvCpu})
+	covariatesTsv := xsv.exportFrame(covariates, "tsv", {cpu: 1})
 
 	//////////////// Load input data ////////////////
 	// Get the main dataset
@@ -258,8 +255,7 @@ wf.body(func(args) {
 			mainAlphaTable.add(geneCol, {header: "JGene"})
 		}
 	}
-	mainAlphaTable.mem(defaultConvMem)
-	mainAlphaTable.cpu(defaultConvCpu)
+	mainAlphaTable.cpu(1)
 	mainAlphaTsv := mainAlphaTable.build()
 	
 	// Build TSV file for main dataset (Beta)
@@ -309,8 +305,7 @@ wf.body(func(args) {
 			}
 		}
 	}
-	mainBetaTable.mem(defaultConvMem)
-	mainBetaTable.cpu(defaultConvCpu)
+	mainBetaTable.cpu(1)
 	mainBetaTsv := mainBetaTable.build()
 
 	// Load main metadata
@@ -367,8 +362,7 @@ wf.body(func(args) {
 			ll.print("multiplexing-source: " + mx.message)
 		}
 	}
-	metadataTable.mem(defaultConvMem)
-	metadataTable.cpu(defaultConvCpu)
+	metadataTable.cpu(1)
 	metadataTsv := metadataTable.build()
 	
 	// Get CD info and its beta alternative (if available)
@@ -389,8 +383,7 @@ wf.body(func(args) {
 		cdAlphaTable.add(columns.getColumn("cdAlphaFraction"), {header: "fraction"})
 		cdAlphaTable.add(columns.getColumn("cdCdr3"), {header: "CDR3aa"})
 		cdAlphaTable.add(columns.getColumn("cdVGene"), {header: "VGene"})
-		cdAlphaTable.mem(defaultConvMem)
-		cdAlphaTable.cpu(defaultConvCpu)
+		cdAlphaTable.cpu(1)
 		cdAlphaTsv = cdAlphaTable.build()
 		
 		// Build TSV file for CD dataset (Beta)
@@ -433,8 +426,7 @@ wf.body(func(args) {
 				}
 			}
 		}
-		cdBetaTable.mem(defaultConvMem)
-		cdBetaTable.cpu(defaultConvCpu)
+		cdBetaTable.cpu(1)
 		cdBetaTsv = cdBetaTable.build()
 	}
 
@@ -466,10 +458,7 @@ wf.body(func(args) {
 		log2FcThreshold: log2FcThreshold,
 		pAdjThreshold: pAdjThreshold,
 		mainAlphaSpec: mainAlphaSpec,
-		mainBetaSpec: mainBetaSpec,
-		blockId: blockId,
-		defaultConvMem: defaultConvMem,
-		defaultConvCpu: defaultConvCpu
+		mainBetaSpec: mainBetaSpec
 	})
 	
 	topTableFileAlpha := tcrAnalysis.output("topTableFileAlpha")
@@ -519,7 +508,7 @@ wf.body(func(args) {
 		// Convert pairs TSV to PFrame
 		pairsImportParams := tcrPairsParamsLib.getColumns(copy(mainAlphaSpec), copy(mainBetaSpec))
 		pairsPf := xsv.importFile(pairsTsvFile, "tsv", pairsImportParams, 
-			{splitDataAndSpec: true, mem: defaultConvMem, cpu: defaultConvCpu})
+			memory.importOptions(true))
 		
 		// Build PFrame for pairs
 		pairsPframeBuilder := pframes.pFrameBuilder()
@@ -541,13 +530,13 @@ wf.body(func(args) {
 
 	// Process alpha chain results
 	processChainResults(mainAlphaSpec, inputType, log2FcThreshold, pAdjThreshold,
-						trace, blockId, denominators, topTableFileAlpha, daFileAlpha, defaultConvMem, defaultConvCpu, 
+						trace, denominators, topTableFileAlpha,
 						topDegPframeBuilderAlpha, cdSubsetCol)
 
 	// Process beta chain results (only if beta data exists)
 	if mainBetaSpec != undefined {
 		processChainResults(mainBetaSpec, inputType, log2FcThreshold, pAdjThreshold,
-							trace, blockId, denominators, topTableFileBeta, daFileBeta, defaultConvMem, defaultConvCpu, 
+							trace, denominators, topTableFileBeta,
 							topDegPframeBuilderBeta, cdSubsetCol)
 	}
 
@@ -593,7 +582,7 @@ wf.body(func(args) {
 	// Convert alpha frequencies
 	alphaFrequenciesImportParams := topFrequenciesLib.getColumns(copy(mainAlphaSpec))
 	alphaFrequenciesPf := xsv.importFile(mainAlphaFrequenciesTsv, "tsv", alphaFrequenciesImportParams, 
-		{splitDataAndSpec: true, mem: defaultConvMem, cpu: defaultConvCpu})
+		memory.importOptions(true))
 	
 	alphaFrequenciesBuilder := pframes.pFrameBuilder()
 	for columnName, value in alphaFrequenciesPf {
@@ -611,7 +600,7 @@ wf.body(func(args) {
 	if mainBetaSpec != undefined {
 		betaFrequenciesImportParams := topFrequenciesLib.getColumns(copy(mainBetaSpec))
 		betaFrequenciesPf := xsv.importFile(mainBetaFrequenciesTsv, "tsv", betaFrequenciesImportParams, 
-			{splitDataAndSpec: true, mem: defaultConvMem, cpu: defaultConvCpu})
+			memory.importOptions(true))
 		
 		betaFrequenciesBuilder := pframes.pFrameBuilder()
 		for columnName, value in betaFrequenciesPf {
@@ -628,37 +617,37 @@ wf.body(func(args) {
 	// Export subset pframes without trace
 	alphaSubsetParams := cdSubsetParamsLib.getColumns(copy(mainAlphaSpec))
 	clonotypeToSubsetAlphaPf := xsv.importFile(clonotypeToSubsetAlpha, "tsv", alphaSubsetParams, 
-		{mem: defaultConvMem, cpu: defaultConvCpu})
+		memory.importOptions(false))
 
 	clonotypeToSubsetBetaPf := undefined
 	if mainBetaSpec != undefined {
 		betaSubsetParams := cdSubsetParamsLib.getColumns(copy(mainBetaSpec))
 		clonotypeToSubsetBetaPf = xsv.importFile(clonotypeToSubsetBeta, "tsv", betaSubsetParams, 
-			{mem: defaultConvMem, cpu: defaultConvCpu})
+			memory.importOptions(false))
 	}
 
 	// Import robust enrichment (any comparison) pframes
 	robustAnyAlphaParams := tcrdiscoDaPfconvParamsLib.getColumns(copy(mainAlphaSpec), undefined, "Any", undefined, false)
 	robustAnyAlphaPf := xsv.importFile(robustAnyAlphaTsv, "tsv", robustAnyAlphaParams,
-		{mem: defaultConvMem, cpu: defaultConvCpu})
+		memory.importOptions(false))
 
 	robustAnyBetaPf := undefined
 	if mainBetaSpec != undefined {
 		robustAnyBetaParams := tcrdiscoDaPfconvParamsLib.getColumns(copy(mainBetaSpec), undefined, "Any", undefined, false)
 		robustAnyBetaPf = xsv.importFile(robustAnyBetaTsv, "tsv", robustAnyBetaParams,
-			{mem: defaultConvMem, cpu: defaultConvCpu})
+			memory.importOptions(false))
 	}
 
 	// Per-clonotype mean numerator-replicate frequency (heatmap Y sort key)
 	meanNumeratorFreqAlphaParams := meanNumeratorFreqParamsLib.getColumns(copy(mainAlphaSpec))
 	meanNumeratorFreqAlphaPf := xsv.importFile(meanNumeratorFreqAlphaTsv, "tsv", meanNumeratorFreqAlphaParams,
-		{mem: defaultConvMem, cpu: defaultConvCpu})
+		memory.importOptions(false))
 
 	meanNumeratorFreqBetaPf := undefined
 	if mainBetaSpec != undefined {
 		meanNumeratorFreqBetaParams := meanNumeratorFreqParamsLib.getColumns(copy(mainBetaSpec))
 		meanNumeratorFreqBetaPf = xsv.importFile(meanNumeratorFreqBetaTsv, "tsv", meanNumeratorFreqBetaParams,
-			{mem: defaultConvMem, cpu: defaultConvCpu})
+			memory.importOptions(false))
 	}
 
 	// Store all generated PFrames in outputs only if they where defined

@@ -1,0 +1,39 @@
+exec := import("@platforma-sdk/workflow-tengo:exec")
+limits := import("@platforma-sdk/workflow-tengo:exec.limits")
+constants := import("@platforma-sdk/workflow-tengo:exec.constants")
+f := import("@platforma-sdk/workflow-tengo:exec.formula")
+units := import("@platforma-sdk/workflow-tengo:units")
+
+// These R scripts run serially. Keep the original static request on
+// backends without formula support and avoid preallocating the last retry.
+commandForQueue := func(ram, canRetry) {
+	cmd := exec.builder().resources({ onCPU: { cpu: 1, ram: ram } })
+	if canRetry(constants.HEAVY_QUEUE) { cmd.oomRetry() }
+	return cmd
+}
+
+request := func(ram) {
+	return ram.atLeast(f.gib(2)).staticFallback(f.gib(32))
+}
+
+// main.R processes the chains in sequence. Account for the unfiltered
+// matrix as well as the part retained for differential analysis.
+analysis := func(dense, kept) {
+	return request(f.gib(4).plus(dense.times(144)).plus(kept.times(480)))
+}
+
+// Use an upper bound across all numerators. The header is not a candidate.
+pairs := f.lineCount("alpha").minus(1).atLeast(0).
+	times(f.lineCount("beta").minus(1).atLeast(0))
+
+export {
+	command: func(ram) { return commandForQueue(ram, limits.oomFallbacksSupported) },
+	commandForQueue: commandForQueue,
+	analysis: analysis,
+	subset: request(f.gib(1).plus(f.lineCount("counts").times(1536))),
+	frequencies: request(f.gib(1).plus(f.lineCount("counts").times(1664))),
+	pairing: request(f.gib(1).plus(f.lineCount("counts").times(1024)).plus(pairs.times(768))),
+	importOptions: func(split) {
+		return { cpu: 1, memFloor: 16 * units.GiB, splitDataAndSpec: split }
+	}
+}

@@ -1,5 +1,5 @@
+memory := import(":memory")
 self := import("@platforma-sdk/workflow-tengo:tpl")
-exec := import("@platforma-sdk/workflow-tengo:exec")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 
 tcrAbPairsSoftware := assets.importSoftware("@platforma-open/milaboratories.run-tcrdisco-enrichment.software:tcr-ab-pairs")
@@ -31,12 +31,12 @@ self.body(func(inputs) {
 	log2FcThreshold := inputs.log2FcThreshold
 	pAdjThreshold := inputs.pAdjThreshold
 
-	pairExec := exec.builder().
+	pairExec := memory.command(memory.pairing).
 		software(tcrAbPairsSoftware).
-		addFile("mainAlpha.tsv", mainAlphaTsv).
-		addFile("daAlpha.csv", daFileAlphaCsv).
-		addFile("mainBeta.tsv", mainBetaTsv).
-		addFile("daBeta.csv", daFileBetaCsv).
+		addFile("mainAlpha.tsv", mainAlphaTsv, { tag: "counts" }).
+		addFile("daAlpha.csv", daFileAlphaCsv, { tag: "alpha" }).
+		addFile("mainBeta.tsv", mainBetaTsv, { tag: "counts" }).
+		addFile("daBeta.csv", daFileBetaCsv, { tag: "beta" }).
 		addFile("metadata.tsv", metadataTsv).
 		arg("--main_alpha").arg("mainAlpha.tsv").
 		arg("--main_beta").arg("mainBeta.tsv").
