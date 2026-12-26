@@ -1,0 +1,55 @@
+memory := import(":memory")
+test := import("@platforma-sdk/workflow-tengo:test")
+f := import("@platforma-sdk/workflow-tengo:exec.formula")
+units := import("@platforma-sdk/workflow-tengo:units")
+fallback := import("@platforma-sdk/workflow-tengo:exec.fallback")
+
+TestMatrixSizing := func() {
+	for point in [
+		[0, 0, 0.0],
+		[204680736, 6180000, 14.72],
+		[55700000, 55700000, 15.84]
+	] {
+		ram := memory.analysis(f.const(point[0]), f.const(point[1]))
+		request := f.evaluateResource(f.resolveAst(ram, {}, []), {}, "ram")
+		test.isEqual(4 * units.GiB + 144 * point[0] + 480 * point[1], request)
+		test.isTrue(request >= int(2 * point[2] * units.GiB))
+	}
+}
+
+TestCounts := func() {
+	for stage, peak in {subset: 6.2, frequencies: 7.45} {
+		ast := f.resolveAst(memory[stage], {counts: ["a.tsv", "b.tsv"]}, ["a.tsv", "b.tsv", "metadata.tsv"])
+		rows := {lineCount: func(files) {
+			test.isEqual(2, len(files))
+			return 10640000
+		}}
+		test.isTrue(f.evaluateResource(ast, rows, "ram") >= int(2 * peak * units.GiB))
+	}
+}
+
+TestPairSizing := func() {
+	tags := {counts: ["a.tsv", "b.tsv"], alpha: ["a.csv"], beta: ["b.csv"]}
+	ast := f.resolveAst(memory.pairing, tags, ["a.tsv", "b.tsv", "a.csv", "b.csv", "metadata.tsv"])
+	for n in [0, 2000] {
+		rows := {lineCount: func(files) {
+			return len(files) == 2 ? 100000 : n + 1
+		}}
+		expected := n == 0 ? 2 * units.GiB : units.GiB + 1024 * 100000 + 768 * n * n
+		test.isEqual(expected, f.evaluateResource(ast, rows, "ram"))
+	}
+}
+
+TestRetries := func() {
+	for enabled in [false, true] {
+		cmd := memory.commandForQueue(memory.pairing, func(queue) {
+			test.isEqual("heavy", queue)
+			return enabled
+		})
+		for i, factor in (enabled ? [1, 2, 4] : [1]) {
+			if i > 0 { cmd = cmd._fallbackEntries().OOM[0].builder }
+			test.isEqual(factor * 32 * units.GiB, fallback.ramBytes(cmd._ramRequest()))
+		}
+		test.isTrue(is_undefined(cmd._fallbackEntries()))
+	}
+}

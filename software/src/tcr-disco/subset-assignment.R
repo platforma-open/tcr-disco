@@ -207,3 +207,15 @@ if (!dir.exists(output_folder)) {
   }
 write.table(main_alpha_table, paste0(output_folder, "/main_alpha_table.tsv"), sep = "\t", row.names = F, quote = F)
 write.table(main_beta_table, paste0(output_folder, "/main_beta_table.tsv"), sep = "\t", row.names = F, quote = F)
+
+# Estimate the two dense allocations before main.R constructs either matrix.
+# Repeated keys bound the rows that can pass the two-sample minimum, even
+# when some counts are zero or several rows belong to the same sample.
+dimensions <- function(tbl) {
+  keys <- unique(tbl$clonotypeKey)
+  samples <- as.double(length(unique(tbl$internalSampleId)))
+  repeated <- sum(tabulate(match(tbl$clonotypeKey, keys)) >= 2)
+  c(dense = length(keys) * samples, kept = repeated * samples)
+}
+peak <- pmax(dimensions(main_alpha_table), dimensions(main_beta_table))
+jsonlite::write_json(as.list(peak), file.path(output_folder, "dimensions.json"), auto_unbox = TRUE)

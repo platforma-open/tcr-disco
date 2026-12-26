@@ -42,20 +42,20 @@ find_pairs = function(deg_alpha_table, deg_beta_table, metadata_table,
   alpha_clonotypes <- unique(deg_alpha_table[deg_alpha_table$Numerator == num, "clonotypeKey"])
   beta_clonotypes <- unique(deg_beta_table[deg_beta_table$Numerator == num, "clonotypeKey"])
 
-  # Skip if either chain has no DEG clonotypes — pairing requires both alpha and beta
-  if (length(alpha_clonotypes) == 0 || length(beta_clonotypes) == 0) {
-    return(data.frame(tra = character(0), trb = character(0), estimate = numeric(0),
-                      p.value = numeric(0), p.adj = numeric(0), Numerator = character(0)))
+  numerator_samples <- metadata_table[metadata_table[,contrast_col] == num, "useSampleId"]
+  samples <- intersect(colnames(alpha_matrix), numerator_samples)
+
+  # Pearson correlation requires at least three observations.
+  empty <- data.frame(tra = character(), trb = character(), estimate = numeric(),
+                      p.value = numeric(), p.adj = numeric(), Numerator = character())
+  if (!length(alpha_clonotypes) || !length(beta_clonotypes)) return(empty)
+  if (length(samples) < 3) {
+    warning("Fewer than three paired samples for ", num, "; skipping this comparison")
+    return(empty)
   }
 
-  numerator_samples <- metadata_table[metadata_table[,contrast_col] == num, "useSampleId"]
-  alpha_matrix <- alpha_matrix[alpha_clonotypes,
-      colnames(alpha_matrix)[colnames(alpha_matrix) %in% numerator_samples], drop = FALSE]
-  beta_matrix <- beta_matrix[beta_clonotypes, 
-      colnames(beta_matrix)[colnames(beta_matrix) %in% numerator_samples], drop = FALSE]
-
-  # merge TRA and TRB clonotypes into one dataframe
-  fraction_table_ab <- t(rbind(alpha_matrix, beta_matrix))
+  alpha_matrix <- alpha_matrix[as.character(alpha_clonotypes), samples, drop = FALSE]
+  beta_matrix <- beta_matrix[as.character(beta_clonotypes), samples, drop = FALSE]
 
   # Generate all possible alpha-beta pairs using base R
   pairs_grid <- expand.grid(
@@ -64,22 +64,22 @@ find_pairs = function(deg_alpha_table, deg_beta_table, metadata_table,
     stringsAsFactors = FALSE
   )
 
-  # Run correlation tests for each pair
-  test_results <- mapply(function(tra, trb) {
-    df_small <- fraction_table_ab[, c(tra, trb), drop = FALSE]
-    # Check whether both chains are present or absent within replicates
-    if (all(rowSums(df_small == 0) != 1)) {
-      cor.test(df_small[, 1], df_small[, 2])
-    } else {
-      NULL
+  # Keep only the two statistics used below, not a full htest per pair.
+  stats <- vapply(seq_len(nrow(pairs_grid)), function(i) {
+    x <- alpha_matrix[pairs_grid$tra[i], ]
+    y <- beta_matrix[pairs_grid$trb[i], ]
+    if (any((x == 0) != (y == 0)) || sum(is.finite(x) & is.finite(y)) < 3) {
+      return(c(NA_real_, NA_real_))
     }
-  }, pairs_grid$tra, pairs_grid$trb, SIMPLIFY = FALSE)
+    result <- cor.test(x, y)
+    c(result$estimate, result$p.value)
+  }, numeric(2))
 
-  # Filter out NULL results and extract estimates and p-values
-  valid_indices <- !sapply(test_results, is.null)
-  predicted_pairs <- pairs_grid[valid_indices, , drop = FALSE]
-  predicted_pairs$estimate <- sapply(test_results[valid_indices], function(x) x$estimate)
-  predicted_pairs$p.value <- sapply(test_results[valid_indices], function(x) x$p.value)
+  valid <- is.finite(stats[1, ])
+  if (!any(valid)) return(empty)
+  predicted_pairs <- pairs_grid[valid, , drop = FALSE]
+  predicted_pairs$estimate <- stats[1, valid]
+  predicted_pairs$p.value <- stats[2, valid]
 
   # Perform FDR adjustment and filter by R & FDR threshold
   predicted_pairs$p.adj <- p.adjust(predicted_pairs$p.value, method = "fdr")
@@ -208,6 +208,7 @@ if (nrow(deg_alpha_table) == 0 || nrow(deg_beta_table) == 0) {
   main_beta_table <- read.table(main_beta, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
 
   # check if sample_id_col is in metadata_table and if it has less values than internalSampleId
+  metadata_table$useSampleId <- metadata_table$internalSampleId
   main_alpha_table$useSampleId <- main_alpha_table$internalSampleId
   main_beta_table$useSampleId <- main_beta_table$internalSampleId
   if (sample_id_col %in% colnames(metadata_table)) {
@@ -226,7 +227,7 @@ if (nrow(deg_alpha_table) == 0 || nrow(deg_beta_table) == 0) {
   }
 
   # Capture full sample list before DEG filtering (which may drop samples from one chain)
-  all_samples <- sort(unique(main_alpha_table$useSampleId))
+  all_samples <- sort(unique(as.character(main_alpha_table$useSampleId)))
 
   # Filter main tables to only include DEG clonotypes to reduce memory and processing time
   # We will loose samples, so it's important to have it after the check above

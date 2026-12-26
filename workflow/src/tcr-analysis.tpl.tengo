@@ -1,7 +1,6 @@
+memory := import(":memory")
 self := import("@platforma-sdk/workflow-tengo:tpl")
-exec := import("@platforma-sdk/workflow-tengo:exec")
 assets := import("@platforma-sdk/workflow-tengo:assets")
-pt := import("@platforma-sdk/workflow-tengo:pt")
 xsv := import("@platforma-sdk/workflow-tengo:pframes.xsv")
 pframes := import("@platforma-sdk/workflow-tengo:pframes")
 pSpec := import("@platforma-sdk/workflow-tengo:pframes.spec")
@@ -30,10 +29,7 @@ self.validateInputs({
 	"log2FcThreshold": "number",
 	"pAdjThreshold": "number",
 	"mainAlphaSpec,?": "any",
-	"mainBetaSpec,?": "any",
-	"blockId,?": "string",
-	"defaultConvMem,?": "string",
-	"defaultConvCpu,?": "number"
+	"mainBetaSpec,?": "any"
 })
 
 self.defineOutputs("topTableFileAlpha","topTableFileBeta","daFileAlpha",
@@ -54,48 +50,38 @@ self.body(func(inputs) {
 	log2FcThreshold := inputs.log2FcThreshold
 	pAdjThreshold := inputs.pAdjThreshold
 
-	mainAlphaTsv := undefined
-	mainBetaTsv := undefined
 	// Assign CD4/CD8 subsets to main data and QC the input files
-	builder := exec.builder().
+	builder := memory.command(memory.subset).
 			software(subsetAssignment).
-			addFile("mainAlpha.tsv", inputs.mainAlphaTsv).
-			addFile("mainBeta.tsv", inputs.mainBetaTsv).
+			addFile("mainAlpha.tsv", inputs.mainAlphaTsv, { tag: "counts" }).
+			addFile("mainBeta.tsv", inputs.mainBetaTsv, { tag: "counts" }).
 			addFile("metadata.tsv", inputs.metadataTsv).
 			arg("--main_alpha").arg("mainAlpha.tsv").
 			arg("--main_beta").arg("mainBeta.tsv").
 			arg("--metadata").arg("metadata.tsv").
 			arg("-o").arg(".").
 			saveFile("main_alpha_table.tsv").
-			saveFile("main_beta_table.tsv")
+			saveFile("main_beta_table.tsv").
+			saveFileContent("dimensions.json")
 	if !is_undefined(inputs.cdAlphaTsv) && !is_undefined(inputs.cdBetaTsv) {
 		builder.
-			addFile("cdAlpha.tsv", inputs.cdAlphaTsv).
-			addFile("cdBeta.tsv", inputs.cdBetaTsv).
+			addFile("cdAlpha.tsv", inputs.cdAlphaTsv, { tag: "counts" }).
+			addFile("cdBeta.tsv", inputs.cdBetaTsv, { tag: "counts" }).
 			arg("--cd_alpha").arg("cdAlpha.tsv").
 			arg("--cd_beta").arg("cdBeta.tsv").
 			arg("--cd_subset_col").arg(inputs.cdSubsetCol)
 	} 
-	builder = builder.run()
+	subset := builder.run()
 
 	// Stored main tables with/out subset information and after QC for samples 
 	// with both alpha and beta chains (we keep only the most frequent one)
-	mainAlphaTsv = builder.getFile("main_alpha_table.tsv")
-	mainBetaTsv = builder.getFile("main_beta_table.tsv")
+	mainAlphaTsv := subset.getFile("main_alpha_table.tsv")
+	mainBetaTsv := subset.getFile("main_beta_table.tsv")
 
 	// run differential analysis per numerator
-	wf := pt.workflow().cpu(1).mem("2GiB")
-	dfsDegAlpha := []
-	dfsDegBeta := []
-	dfsTopTableAlpha := []
-	dfsTopTableBeta := []
 	contrastMap := {}
 	
 	// Format 2 specs (with contrast in domain) - process outside workflow
-	degPframeBuilderAlpha_clonotype := pframes.pFrameBuilder()
-	degPframeBuilderBeta_clonotype := pframes.pFrameBuilder()
-	regDirPframeBuilderAlpha_clonotype := pframes.pFrameBuilder()
-	regDirPframeBuilderBeta_clonotype := pframes.pFrameBuilder()
 	robustEnrichmentPframeBuilderAlpha_clonotype := pframes.pFrameBuilder()
 	robustEnrichmentPframeBuilderBeta_clonotype := pframes.pFrameBuilder()
 	
@@ -108,7 +94,8 @@ self.body(func(inputs) {
 		)
 	}
 
-	diffExec := exec.builder().
+	ram := memory.analysis(subset.metric("dense", "dimensions.json"), subset.metric("kept", "dimensions.json"))
+	diffExec := memory.command(ram).
 			software(diffSoftware).
 			addFile("mainAlpha.tsv", mainAlphaTsv).
 			addFile("mainBeta.tsv", mainBetaTsv).
@@ -145,18 +132,9 @@ self.body(func(inputs) {
 		numerator = string(numerator)
 		if !is_undefined(inputs.mainAlphaSpec) {
 			comparison := numerator + " - vs - " + denominatorString
-			defaultConvMem := inputs.defaultConvMem
-			if defaultConvMem == undefined {
-				defaultConvMem = "16GiB"
-			}
-			defaultConvCpu := inputs.defaultConvCpu
-			if defaultConvCpu == undefined {
-				defaultConvCpu = 1
-			}
-			
 			// Process alpha chain
 			degImportParams := tcrdiscoDaPfconvParamsLib.getColumns(inputs.mainAlphaSpec, inputs.cdSubsetCol, numerator, comparison)
-			degPfAlpha := xsv.importFile(diffExec.getFile("robust_enrichment_alpha_" + numerator + ".csv"), "csv", degImportParams, {mem: defaultConvMem, cpu: defaultConvCpu})
+			degPfAlpha := xsv.importFile(diffExec.getFile("robust_enrichment_alpha_" + numerator + ".csv"), "csv", degImportParams, memory.importOptions(false))
 
 			// We just export robust enrichment for now, that will have a unique value per clonotype
 			robustEnrichmentPframeBuilderAlpha_clonotype.add(
@@ -168,7 +146,7 @@ self.body(func(inputs) {
 			// Process beta chain if available
 			if !is_undefined(inputs.mainBetaSpec) {
 				degImportParamsBeta := tcrdiscoDaPfconvParamsLib.getColumns(inputs.mainBetaSpec, inputs.cdSubsetCol, numerator, comparison)
-				degPfBeta := xsv.importFile(diffExec.getFile("robust_enrichment_beta_" + numerator + ".csv"), "csv", degImportParamsBeta, {mem: defaultConvMem, cpu: defaultConvCpu})
+				degPfBeta := xsv.importFile(diffExec.getFile("robust_enrichment_beta_" + numerator + ".csv"), "csv", degImportParamsBeta, memory.importOptions(false))
 
 				/// We just export robust enrichment for now, that will have a unique value per clonotype
 				robustEnrichmentPframeBuilderBeta_clonotype.add(
@@ -182,10 +160,10 @@ self.body(func(inputs) {
 
 	// Pass covariates + contrast factor + numerators so the script can compute the
 	// per-clonotype mean frequency of numerator replicates (heatmap Y sort).
-	getEnrichedFrequenciesExec := exec.builder().
+	getEnrichedFrequenciesExec := memory.command(memory.frequencies).
 		software(getEnrichedFrequenciesSoftware).
-		addFile("mainAlpha.tsv", mainAlphaTsv).
-		addFile("mainBeta.tsv", mainBetaTsv).
+		addFile("mainAlpha.tsv", mainAlphaTsv, { tag: "counts" }).
+		addFile("mainBeta.tsv", mainBetaTsv, { tag: "counts" }).
 		addFile("DA_alpha.csv", diffExec.getFile("DA_alpha.csv")).
 		addFile("DA_beta.csv", diffExec.getFile("DA_beta.csv")).
 		addFile("covariates.tsv", covariatesTsv).
