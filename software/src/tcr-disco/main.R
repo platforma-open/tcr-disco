@@ -17,10 +17,14 @@ run_deseq = function(main_table, covariates_table, contrast_col,
   aggregated <- aggregate(count ~ clonotypeKey + internalSampleId, 
                           data = main_table, FUN = sum)
   
-  # Get unique values in the order they first appear in aggregated (matches group_by + summarise order)
+  # The sample universe comes from the metadata, not from whatever is left in the data. On a
+  # subset run a sample may hold none of the selected clonotypes, and it has to enter the model
+  # as zero counts instead of dropping out of the comparison.
+  unique_samples <- unique(covariates_table$Sample)
+  aggregated <- aggregated[aggregated$internalSampleId %in% unique_samples, ]
+  # Clonotype order still follows the data (matches group_by + summarise order)
   unique_clonotypes <- unique(aggregated$clonotypeKey)
-  unique_samples <- unique(aggregated$internalSampleId)
-  
+
   # Create matrix with proper dimensions and fill with 0
   count_matrix <- matrix(0, 
                         nrow = length(unique_clonotypes), 
@@ -39,7 +43,12 @@ run_deseq = function(main_table, covariates_table, contrast_col,
   # Apply filter by low counts (at least filter by values in two samples)
   # Filters prior to DE analysis to have minimum data quality
   min_samples <- max(floor(ncol(count_matrix) * fraction_for_filter), 2)
-  count_matrix <- count_matrix[rowSums(count_matrix >= min_counts) >= min_samples, ]
+  count_matrix <- count_matrix[rowSums(count_matrix >= min_counts) >= min_samples, , drop = FALSE]
+  # Without drop = FALSE above, a single surviving clonotype collapses to a vector and loses the
+  # sample names. One clonotype cannot be modelled anyway, so stop here with empty results.
+  if (nrow(count_matrix) < 2) {
+    return(empty_deseq_results())
+  }
   # For differential clonotype abundance we add 1 as minimum clonotype count (after filtering)
   count_matrix <- count_matrix + 1
   # Hence update user provided threshold
