@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { ColumnUniversalId, DatasetSelection, PlRef } from "@platforma-sdk/model";
-import { toColumnId } from "@platforma-open/milaboratories.tcrdisco-enrichment.model";
+import type { ColumnUniversalId, DatasetSelection } from "@platforma-sdk/model";
+import { toColumnId, toRef } from "@platforma-open/milaboratories.tcrdisco-enrichment.model";
 import { createDatasetSelection, createPrimaryRef } from "@platforma-sdk/model";
 import {
   PlAccordionSection,
@@ -196,10 +196,6 @@ const requiredError = (v: number | undefined) =>
   v === undefined ? "Value is required" : undefined;
 
 // Internals
-
-function toRef(id: ColumnUniversalId): PlRef {
-  return JSON.parse(id) as PlRef;
-}
 
 /** The CD4/8 check of the subset column, as far as its values are read. */
 type CdSubsetCheck =

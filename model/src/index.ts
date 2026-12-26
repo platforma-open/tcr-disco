@@ -6,7 +6,6 @@ import type {
   PColumnIdAndSpec,
   PFrameHandle,
   PlDataTableFilters,
-  PlRef,
   PlDataTableFilterSpecLeaf,
   PTableColumnId,
   RenderCtxBase,
@@ -36,11 +35,12 @@ import {
   getOutputColumns,
   getRunSequenceColumns,
   hasBarcodeSource,
-  isAlphaDataset,
   isClonotypeSubset,
-  isPairedBetaDataset,
+  pairedBetaAbundance,
+  TCR_ALPHA_ABUNDANCE,
   toColumnId,
   toIdsAndSpecs,
+  toRef,
   toPColumns,
 } from "./columns";
 import { applyParams, blockDataModel, templateParams } from "./dataModel";
@@ -50,7 +50,7 @@ import type { BlockArgs, BlockData } from "./types";
 export { blockDataModel } from "./dataModel";
 export * from "./types";
 export type { ColumnPickerOption } from "./columns";
-export { toColumnId } from "./columns";
+export { toColumnId, toRef } from "./columns";
 
 export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind })
 
@@ -141,7 +141,7 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
     const labels = new Map(getInputOptions().map((o) => [o.value, o.label]));
     const options =
       buildDatasetOptions(ctx, {
-        primary: isAlphaDataset,
+        primary: TCR_ALPHA_ABUNDANCE,
         filter: isClonotypeSubset,
         requireEnrichments: false,
       }) ?? [];
@@ -156,11 +156,11 @@ export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind }
   .output("betaFilterOptions", (ctx): ColumnPickerOption[] | undefined => {
     const { mainRef, filterRef } = ctx.data;
     if (mainRef === undefined || filterRef === undefined) return undefined;
-    const alpha = ctx.resultPool.getPColumnSpecByRef(JSON.parse(mainRef) as PlRef);
+    const alpha = ctx.resultPool.getPColumnSpecByRef(toRef(mainRef));
     if (alpha === undefined) return undefined;
     const filters = (
       buildDatasetOptions(ctx, {
-        primary: isPairedBetaDataset(alpha),
+        primary: pairedBetaAbundance(alpha),
         filter: isClonotypeSubset,
         requireEnrichments: false,
       }) ?? []

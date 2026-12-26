@@ -3,10 +3,10 @@ import type {
   PColumn,
   PColumnDataUniversal,
   PColumnIdAndSpec,
+  MultiColumnSelector,
   PColumnSpec,
   PlRef,
   PObjectSpec,
-  RelaxedColumnSelector,
   StringMatcher,
   TreeNodeAccessor,
 } from "@platforma-sdk/model";
@@ -46,26 +46,25 @@ export function toColumnId(ref: PlRef): ColumnUniversalId {
   return createGlobalPObjectId(ref.blockId, ref.name);
 }
 
-/** The TCR alpha abundance columns {@link getInputOptions} offers. */
-export function isAlphaDataset(spec: PObjectSpec): boolean {
-  return isRawCounts(spec) && spec.axesSpec[1].domain?.["pl7.app/vdj/chain"] === "TCRAlpha";
+/** The ref a result-pool column id names. */
+export function toRef(id: ColumnUniversalId): PlRef {
+  return JSON.parse(id) as PlRef;
 }
 
 /**
  * The TCR beta abundance column the workflow pairs with an alpha one: same key axis, same
  * clonotyping run and clonotype structure.
  */
-export function isPairedBetaDataset(alpha: PColumnSpec): (spec: PObjectSpec) => boolean {
-  const alphaKey = alpha.axesSpec[1];
-  return (spec) => {
-    if (!isRawCounts(spec)) return false;
-    const key = spec.axesSpec[1];
-    return (
-      key.name === alphaKey.name &&
-      key.domain?.["pl7.app/vdj/chain"] === "TCRBeta" &&
-      key.domain?.[RUN_ID] === alphaKey.domain?.[RUN_ID] &&
-      key.domain?.[STRUCTURE] === alphaKey.domain?.[STRUCTURE]
-    );
+export function pairedBetaAbundance(alpha: PColumnSpec): MultiColumnSelector {
+  const key = alpha.axesSpec[1];
+  const domain: Record<string, StringMatcher[]> = { "pl7.app/vdj/chain": [exact("TCRBeta")] };
+  for (const name of [RUN_ID, STRUCTURE]) {
+    const value = key.domain?.[name];
+    if (value !== undefined) domain[name] = [exact(value)];
+  }
+  return {
+    ...TCR_ALPHA_ABUNDANCE,
+    axes: [{ name: [exact("pl7.app/sampleId")] }, { name: [exact(key.name)], domain }],
   };
 }
 
@@ -204,7 +203,7 @@ const CLONOTYPE_KEY = "pl7.app/vdj/clonotypeKey";
 
 const SC_CLONOTYPE_KEY = "pl7.app/vdj/scClonotypeKey";
 
-const TCR_ALPHA_ABUNDANCE: RelaxedColumnSelector = {
+export const TCR_ALPHA_ABUNDANCE: MultiColumnSelector = {
   axes: [
     { name: [exact("pl7.app/sampleId")] },
     { domain: { "pl7.app/vdj/chain": [exact("TCRAlpha")] } },
@@ -223,18 +222,6 @@ const DATASET_KEY_AXES: ReadonlySet<string> = new Set([CLONOTYPE_KEY, SC_CLONOTY
 const RUN_ID = "pl7.app/vdj/clonotypingRunId";
 
 const STRUCTURE = "pl7.app/vdj/clonotypeKey/structure";
-
-// Raw primary counts keyed by sample and one entity axis, as TCR_ALPHA_ABUNDANCE matches.
-function isRawCounts(spec: PObjectSpec): spec is PColumnSpec {
-  if (!isPColumnSpec(spec)) return false;
-  if (spec.axesSpec.length !== 2 || spec.axesSpec[0].name !== "pl7.app/sampleId") return false;
-  const a = spec.annotations ?? {};
-  return (
-    a["pl7.app/isAbundance"] === "true" &&
-    a["pl7.app/abundance/normalized"] === "false" &&
-    a["pl7.app/abundance/isPrimary"] === "true"
-  );
-}
 
 function resultPool(): ColumnsCollection {
   return ColumnsCollection(["result_pool"]);
