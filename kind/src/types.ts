@@ -28,6 +28,12 @@ export type BlockParams = {
   /** Main clonotype dataset — the abundance column the analysis runs on. */
   mainRef?: ColumnUniversalId;
 
+  /** Subset of the main dataset (a `pl7.app/isSubset` column) restricting the alpha analysis. */
+  filterRef?: ColumnUniversalId;
+
+  /** Subset of the paired beta dataset restricting the beta analysis. Read only with `filterRef`. */
+  betaFilterRef?: ColumnUniversalId;
+
   /** Metadata column whose values name the groups being compared. */
   contrastFactor?: ColumnUniversalId;
 

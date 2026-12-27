@@ -4,11 +4,9 @@ import type {
   ColumnUniversalId,
   ColumnValueId,
   PlMultiSequenceAlignmentModel,
-  PlRef,
 } from "@platforma-sdk/model";
 import {
   createColumnValueId,
-  createGlobalPObjectId,
   createPlDataTableStateV2,
   DataModelBuilder,
   isColumnUniversalId,
@@ -25,6 +23,7 @@ import type {
   LegacyBlockArgs,
   LegacyUiState,
 } from "./types";
+import { toColumnId } from "./columns";
 
 // Fresh enriched-clonotypes heatmap state. The Y label-part default (show
 // CDR3-aa + V-gene, hide the clone-key axis) is NOT stored here — it lives on the
@@ -96,16 +95,16 @@ function withGroupingColorsReseeded(state: BlockData["graphState"]): BlockData["
 // alignment settings drop the upstream columns they name by anchored ids.
 function toColumnIds(data: BlockDataV4): BlockDataV5 {
   const { mainRef, cdRef, cdSubsetCol, contrastFactor } = data;
-  const contrastColumn = isPlRef(contrastFactor) ? plRefToColumnId(contrastFactor) : undefined;
+  const contrastColumn = isPlRef(contrastFactor) ? toColumnId(contrastFactor) : undefined;
   return {
     ...data,
-    mainRef: mainRef === undefined ? undefined : plRefToColumnId(mainRef),
-    cdRef: cdRef === undefined ? undefined : plRefToColumnId(cdRef),
-    cdSubsetCol: cdSubsetCol === undefined ? undefined : plRefToColumnId(cdSubsetCol),
+    mainRef: mainRef === undefined ? undefined : toColumnId(mainRef),
+    cdRef: cdRef === undefined ? undefined : toColumnId(cdRef),
+    cdSubsetCol: cdSubsetCol === undefined ? undefined : toColumnId(cdSubsetCol),
     pairingMetadataCol: undefined,
     alignmentModel: withoutAnchoredColumns(data.alignmentModel),
-    covariateRefs: data.covariateRefs.map(plRefToColumnId),
-    contrastFactor: contrastFactor === undefined ? undefined : plRefToColumnId(contrastFactor),
+    covariateRefs: data.covariateRefs.map(toColumnId),
+    contrastFactor: contrastFactor === undefined ? undefined : toColumnId(contrastFactor),
     numerators: toColumnValueIds(data.numerators, contrastColumn),
     denominators: toColumnValueIds(data.denominators, contrastColumn),
   };
@@ -129,10 +128,6 @@ function withoutAnchoredColumns(
     }),
     ...(colorScheme !== undefined && markupColumnIds.every(isColumnUniversalId) && { colorScheme }),
   };
-}
-
-function plRefToColumnId(ref: PlRef): ColumnUniversalId {
-  return createGlobalPObjectId(ref.blockId, ref.name);
 }
 
 // A pick that already is a value id is kept as is; a plain value becomes a value
@@ -263,6 +258,8 @@ export function templateParams(data: BlockData): BlockParams {
   return {
     title: data.title,
     mainRef: data.mainRef,
+    filterRef: data.filterRef,
+    betaFilterRef: data.betaFilterRef,
     contrastFactor: data.contrastFactor,
     numerators: data.numerators,
     denominators: data.denominators,
@@ -294,6 +291,8 @@ export function applyParams(data: BlockData, params: BlockParams): BlockData {
     ...data,
     title: params.title ?? d.title,
     mainRef: params.mainRef,
+    filterRef: params.filterRef,
+    betaFilterRef: params.betaFilterRef,
     contrastFactor: params.contrastFactor,
     numerators: params.numerators ?? d.numerators,
     denominators: params.denominators ?? d.denominators,

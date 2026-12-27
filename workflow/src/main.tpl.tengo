@@ -70,6 +70,17 @@ blockId, denominators, topTableFile, daFile, defaultConvMem, defaultConvCpu,
 	}
 }
 
+// The clonotype keys of a subset column, under the clonotypeKey header the chain tables use.
+// Only spec and data: the TSV builder rejects the resolved ref's extra `ref` field.
+subsetKeysTsv := func(subset, mem, cpu) {
+	table := pframes.tsvFileBuilder()
+	table.setAxisHeader(subset.spec.axesSpec[0].name, "clonotypeKey")
+	table.add({ spec: subset.spec, data: subset.data }, { header: "inSubset" })
+	table.mem(mem)
+	table.cpu(cpu)
+	return table.build()
+}
+
 // Every column the user picked arrives as a result-pool column id.
 wf.prepare(func(args) {
 	bundleBuilder := wf.createPBundleBuilder()
@@ -182,6 +193,13 @@ wf.prepare(func(args) {
 	}
 	if args.cdSubsetCol != undefined {
 		prepared.resolvedCdSubsetCol = wf.resolve(json.decode(args.cdSubsetCol))
+	}
+	// Subset columns picked for the alpha chain and, optionally, the beta chain
+	if !is_undefined(args.inputFilter) {
+		prepared.resolvedFilter = wf.resolve(json.decode(args.inputFilter), { errIfMissing: true })
+	}
+	if !is_undefined(args.betaInputFilter) {
+		prepared.resolvedBetaFilter = wf.resolve(json.decode(args.betaInputFilter), { errIfMissing: true })
 	}
 	// The pairing column is read only while pairing is on.
 	if args.findTcrAbPairs && args.pairingMetadataCol != undefined {
@@ -450,7 +468,7 @@ wf.body(func(args) {
 		ll.panic("\n\nNot yet supported input data. Please contact Milaboratories to include it:\n%v\n", mainAlphaSpec)
 	}
 
-	tcrAnalysis := render.create(tcrAnalysisTpl, {
+	tcrAnalysisInputs := {
 		numerators: numerators,
 		denominators: denominators,
 		mainAlphaTsv: mainAlphaTsv,
@@ -470,7 +488,19 @@ wf.body(func(args) {
 		blockId: blockId,
 		defaultConvMem: defaultConvMem,
 		defaultConvCpu: defaultConvCpu
-	})
+	}
+	// Only for a subset run, so a full-data run keeps exactly its previous inputs
+	if !is_undefined(args.inputFilter) {
+		tcrAnalysisInputs.alphaSubsetTsv = subsetKeysTsv(args.resolvedFilter, defaultConvMem, defaultConvCpu)
+		tcrAnalysisInputs.traceSpec = { annotations: { "pl7.app/trace": args.resolvedFilter.spec.annotations["pl7.app/trace"] } }
+		tcrAnalysisInputs.subset = args.inputFilter
+	}
+	if !is_undefined(args.betaInputFilter) {
+		tcrAnalysisInputs.betaSubsetTsv = subsetKeysTsv(args.resolvedBetaFilter, defaultConvMem, defaultConvCpu)
+		tcrAnalysisInputs.betaTraceSpec = { annotations: { "pl7.app/trace": args.resolvedBetaFilter.spec.annotations["pl7.app/trace"] } }
+		tcrAnalysisInputs.betaSubset = args.betaInputFilter
+	}
+	tcrAnalysis := render.create(tcrAnalysisTpl, tcrAnalysisInputs)
 	
 	topTableFileAlpha := tcrAnalysis.output("topTableFileAlpha")
 	topTableFileBeta := tcrAnalysis.output("topTableFileBeta")
@@ -493,10 +523,13 @@ wf.body(func(args) {
 	topDegPframeBuilderBeta := pframes.pFrameBuilder()
 	
 
-	trace := pSpec.makeTrace(mainAlphaSpec,
-			{type: "milaboratories.tcr-disco-enrichment", importance: 30, 
+	daTraceStep := {type: "milaboratories.tcr-disco-enrichment", importance: 30, 
 			label: "DA - Denominator: " + denominatorString + " (log2FC: " + log2FcThreshold + ", pAdj: " + pAdjThreshold + ", threshold counts: " + thresholdCounts + ", threshold samples: " + thresholdSamples + ")"}
-		)
+	// A subset run roots each chain's trace in its subset column
+	alphaTraceRoot := is_undefined(args.inputFilter) ? mainAlphaSpec : args.resolvedFilter.spec
+	betaTraceRoot := is_undefined(args.betaInputFilter) ? mainAlphaSpec : args.resolvedBetaFilter.spec
+	alphaTrace := pSpec.makeTrace(alphaTraceRoot, daTraceStep)
+	betaTrace := pSpec.makeTrace(betaTraceRoot, daTraceStep)
 
 
 	// Run TCR AB pairing if stated
@@ -523,7 +556,7 @@ wf.body(func(args) {
 		
 		// Build PFrame for pairs
 		pairsPframeBuilder := pframes.pFrameBuilder()
-		pairsTrace := pSpec.makeTrace(mainAlphaSpec,
+		pairsTrace := pSpec.makeTrace(alphaTraceRoot,
 			{type: "milaboratories.tcr-disco-enrichment", importance: 30, 
 			label: "TCR AB Pairs - Denominator: " + denominatorString + " (log2FC: " + log2FcThreshold + ", pAdj: " + pAdjThreshold + ")"}
 		)
@@ -541,13 +574,13 @@ wf.body(func(args) {
 
 	// Process alpha chain results
 	processChainResults(mainAlphaSpec, inputType, log2FcThreshold, pAdjThreshold,
-						trace, blockId, denominators, topTableFileAlpha, daFileAlpha, defaultConvMem, defaultConvCpu, 
+						alphaTrace, blockId, denominators, topTableFileAlpha, daFileAlpha, defaultConvMem, defaultConvCpu, 
 						topDegPframeBuilderAlpha, cdSubsetCol)
 
 	// Process beta chain results (only if beta data exists)
 	if mainBetaSpec != undefined {
 		processChainResults(mainBetaSpec, inputType, log2FcThreshold, pAdjThreshold,
-							trace, blockId, denominators, topTableFileBeta, daFileBeta, defaultConvMem, defaultConvCpu, 
+							betaTrace, blockId, denominators, topTableFileBeta, daFileBeta, defaultConvMem, defaultConvCpu, 
 							topDegPframeBuilderBeta, cdSubsetCol)
 	}
 
@@ -585,10 +618,10 @@ wf.body(func(args) {
 	
 
 	// Convert frequency TSV files to PFrames
-	frequenciesTrace := pSpec.makeTrace(mainAlphaSpec,
-		{type: "milaboratories.tcr-disco-enrichment", importance: 30, 
+	frequenciesTraceStep := {type: "milaboratories.tcr-disco-enrichment", importance: 30, 
 		label: "Frequencies - Denominator: " + denominatorString}
-	)
+	alphaFrequenciesTrace := pSpec.makeTrace(alphaTraceRoot, frequenciesTraceStep)
+	betaFrequenciesTrace := pSpec.makeTrace(betaTraceRoot, frequenciesTraceStep)
 	
 	// Convert alpha frequencies
 	alphaFrequenciesImportParams := topFrequenciesLib.getColumns(copy(mainAlphaSpec))
@@ -600,7 +633,7 @@ wf.body(func(args) {
 		columnData := value.data
 		alphaFrequenciesBuilder.add(
 			columnName,
-			frequenciesTrace.inject(value.spec),
+			alphaFrequenciesTrace.inject(value.spec),
 			columnData
 		)
 	}
@@ -618,7 +651,7 @@ wf.body(func(args) {
 			columnData := value.data
 			betaFrequenciesBuilder.add(
 				columnName,
-				frequenciesTrace.inject(value.spec),
+				betaFrequenciesTrace.inject(value.spec),
 				columnData
 			)
 		}

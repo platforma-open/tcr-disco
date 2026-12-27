@@ -3,15 +3,20 @@ import type {
   PColumn,
   PColumnDataUniversal,
   PColumnIdAndSpec,
-  RelaxedColumnSelector,
+  MultiColumnSelector,
+  PColumnSpec,
+  PlRef,
+  PObjectSpec,
   StringMatcher,
   TreeNodeAccessor,
 } from "@platforma-sdk/model";
 import {
   ColumnRecipe,
   ColumnsCollection,
+  createGlobalPObjectId,
   deriveColumnOptions,
   isDataColumn,
+  isPColumnSpec,
 } from "@platforma-sdk/model";
 
 /** A column offered in a column picker, by its result-pool id. */
@@ -33,6 +38,40 @@ export function getInputOptions(): ColumnPickerOption[] {
       addLabelAsSuffix: true,
       forceTraceElements: [],
     }),
+  );
+}
+
+/** The result-pool id of the upstream column a ref names. */
+export function toColumnId(ref: PlRef): ColumnUniversalId {
+  return createGlobalPObjectId(ref.blockId, ref.name);
+}
+
+/** The ref a result-pool column id names. */
+export function toRef(id: ColumnUniversalId): PlRef {
+  return JSON.parse(id) as PlRef;
+}
+
+/**
+ * The TCR beta abundance column the workflow pairs with an alpha one: same key axis, same
+ * clonotyping run and clonotype structure.
+ */
+export function pairedBetaAbundance(alpha: PColumnSpec): MultiColumnSelector {
+  const key = alpha.axesSpec[1];
+  const domain: Record<string, StringMatcher[]> = { "pl7.app/vdj/chain": [exact("TCRBeta")] };
+  for (const name of [RUN_ID, STRUCTURE]) {
+    const value = key.domain?.[name];
+    if (value !== undefined) domain[name] = [exact(value)];
+  }
+  return {
+    ...TCR_ALPHA_ABUNDANCE,
+    axes: [{ name: [exact("pl7.app/sampleId")] }, { name: [exact(key.name)], domain }],
+  };
+}
+
+// Only subsets keyed by the clonotype axis alone
+export function isClonotypeSubset(spec: PObjectSpec): boolean {
+  return (
+    isPColumnSpec(spec) && spec.axesSpec.length === 1 && DATASET_KEY_AXES.has(spec.axesSpec[0].name)
   );
 }
 
@@ -164,7 +203,7 @@ const CLONOTYPE_KEY = "pl7.app/vdj/clonotypeKey";
 
 const SC_CLONOTYPE_KEY = "pl7.app/vdj/scClonotypeKey";
 
-const TCR_ALPHA_ABUNDANCE: RelaxedColumnSelector = {
+export const TCR_ALPHA_ABUNDANCE: MultiColumnSelector = {
   axes: [
     { name: [exact("pl7.app/sampleId")] },
     { domain: { "pl7.app/vdj/chain": [exact("TCRAlpha")] } },
@@ -176,6 +215,13 @@ const TCR_ALPHA_ABUNDANCE: RelaxedColumnSelector = {
     "pl7.app/abundance/isPrimary": [exact("true")],
   },
 };
+
+// Key axes of the datasets whose subsets this block accepts.
+const DATASET_KEY_AXES: ReadonlySet<string> = new Set([CLONOTYPE_KEY, SC_CLONOTYPE_KEY]);
+
+const RUN_ID = "pl7.app/vdj/clonotypingRunId";
+
+const STRUCTURE = "pl7.app/vdj/clonotypeKey/structure";
 
 function resultPool(): ColumnsCollection {
   return ColumnsCollection(["result_pool"]);

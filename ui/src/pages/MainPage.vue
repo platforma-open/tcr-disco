@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import type { ColumnUniversalId } from "@platforma-sdk/model";
+import type { ColumnUniversalId, DatasetSelection } from "@platforma-sdk/model";
+import { toColumnId, toRef } from "@platforma-open/milaboratories.tcrdisco-enrichment.model";
+import { createDatasetSelection, createPrimaryRef } from "@platforma-sdk/model";
 import {
   PlAccordionSection,
   PlAgDataTableV2,
@@ -8,6 +10,7 @@ import {
   PlBtnGhost,
   PlCheckbox,
   PlColumnValueDropdownMulti,
+  PlDatasetSelector,
   PlDropdown,
   PlDropdownMulti,
   PlIcon24,
@@ -63,15 +66,37 @@ const currentTableState = computed({
 // consistent; a watcher would undo them, e.g. clear the numerators that came with a new
 // contrast factor.
 
-// Update page title by dataset. A CD4/8 dataset that is now the main one is cleared.
-function setInput(inputRef?: ColumnUniversalId) {
-  app.model.data.mainRef = inputRef;
-  if (inputRef !== undefined && app.model.data.cdRef === inputRef) app.model.data.cdRef = undefined;
-  if (inputRef) {
-    const mainLabel = app.model.outputs.inputOptions?.find((o) => o.value === inputRef)?.label;
-    if (mainLabel) app.model.data.title = "Miltenyi TCRdisco - " + mainLabel;
-  }
-}
+// The alpha dataset, or the dataset narrowed by one of its subsets. A new pick drops the
+// beta subset, a CD4/8 dataset that is now the main one is cleared, and the page title names
+// the pick.
+const mainSelection = computed<DatasetSelection | undefined>({
+  get: () => {
+    const { mainRef, filterRef } = app.model.data;
+    if (mainRef === undefined) return undefined;
+    return createDatasetSelection(
+      createPrimaryRef(toRef(mainRef), filterRef === undefined ? undefined : toRef(filterRef)),
+    );
+  },
+  set: (selection) => {
+    const mainRef = selection && toColumnId(selection.primary.column);
+    const filter = selection?.primary.filter;
+    const filterRef = filter && toColumnId(filter);
+    if (mainRef !== app.model.data.mainRef || filterRef !== app.model.data.filterRef)
+      app.model.data.betaFilterRef = undefined;
+    app.model.data.mainRef = mainRef;
+    app.model.data.filterRef = filterRef;
+    if (mainRef !== undefined && app.model.data.cdRef === mainRef) app.model.data.cdRef = undefined;
+    if (selection === undefined) return;
+    const option = app.model.outputs.datasetOptions?.find(
+      (o) => toColumnId(o.primary.ref) === mainRef,
+    );
+    const label =
+      filter === undefined
+        ? option?.primary.label
+        : option?.filters?.find((f) => toColumnId(f.ref) === filterRef)?.label;
+    if (label) app.model.data.title = "Miltenyi TCRdisco - " + label;
+  },
+});
 
 // A new contrast factor names other groups, so the picked ones are cleared.
 function setContrastFactor(id?: ColumnUniversalId) {
@@ -231,17 +256,31 @@ type CdSubsetCheck =
 
   <PlSlideModal v-model="settingsAreShown">
     <template #title>Settings</template>
-    <PlDropdown
-      :model-value="app.model.data.mainRef"
-      :options="app.model.outputs.inputOptions"
+    <PlDatasetSelector
+      v-model="mainSelection"
+      :options="app.model.outputs.datasetOptions"
       label="Select main dataset"
       clearable
       required
-      @update:model-value="setInput"
     >
       <template #tooltip>
         Select the main dataset containing TCR alpha and beta chain clonotype counts for
-        differential abundance analysis.
+        differential abundance analysis. A subset of it restricts the alpha chain analysis.
+      </template>
+    </PlDatasetSelector>
+    <PlDropdown
+      v-if="
+        app.model.data.filterRef &&
+        (app.model.outputs.betaFilterOptions || app.model.data.betaFilterRef)
+      "
+      v-model="app.model.data.betaFilterRef"
+      :options="app.model.outputs.betaFilterOptions"
+      label="Beta chain subset"
+      clearable
+    >
+      <template #tooltip>
+        Optionally restrict the beta chain analysis to a subset of the beta clonotypes. Without one,
+        the beta chain is analysed on the whole dataset.
       </template>
     </PlDropdown>
     <PlDropdownMulti

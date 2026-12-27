@@ -29,6 +29,8 @@ export function parseInitializationParams(value: unknown): BlockParams {
   const {
     title,
     mainRef,
+    filterRef,
+    betaFilterRef,
     contrastFactor,
     numerators,
     denominators,
@@ -45,6 +47,8 @@ export function parseInitializationParams(value: unknown): BlockParams {
 
   requireString("title", title);
   requireColumn("mainRef", mainRef);
+  requireColumn("filterRef", filterRef);
+  requireColumn("betaFilterRef", betaFilterRef);
   requireColumn("contrastFactor", contrastFactor);
   requireColumnValueArray("numerators", numerators);
   requireColumnValueArray("denominators", denominators);
@@ -61,6 +65,8 @@ export function parseInitializationParams(value: unknown): BlockParams {
   return {
     title,
     mainRef,
+    filterRef,
+    betaFilterRef,
     contrastFactor,
     numerators,
     denominators,

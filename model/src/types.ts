@@ -14,6 +14,10 @@ import type {
 export type BlockData = {
   // --- analysis decisions (projected into args) ---
   mainRef?: ColumnUniversalId;
+  /** Subset column picked with the alpha dataset in PlDatasetSelector. */
+  filterRef?: ColumnUniversalId;
+  /** Subset column of the paired beta dataset; used only together with `filterRef`. */
+  betaFilterRef?: ColumnUniversalId;
   cdRef?: ColumnUniversalId;
   cdSubsetCol?: ColumnUniversalId;
   pairingMetadataCol?: ColumnUniversalId;
@@ -74,6 +78,10 @@ export type BlockArgs = {
   thresholdSamples?: number;
   log2FcThreshold?: number;
   pAdjThreshold?: number;
+  /** Alpha subset column id; absent without a filter. */
+  inputFilter?: ColumnUniversalId;
+  /** Beta subset column id; absent unless both chains are filtered. */
+  betaInputFilter?: ColumnUniversalId;
 };
 
 // Data as stored at version "v1", frozen snapshot: columns as refs to upstream
